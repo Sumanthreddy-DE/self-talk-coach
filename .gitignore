@@ -42,3 +42,8 @@ models/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Session handoff files: kept on disk, not published
+/STATE.md
+/SESSION-END.md
+/BACKLOG.md
