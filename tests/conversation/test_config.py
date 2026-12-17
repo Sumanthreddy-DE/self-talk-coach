@@ -54,3 +54,19 @@ def test_mein_tag_ladder_from_env_and_invalid() -> None:
     assert cfg.report_model == "m"
     with pytest.raises(ConfigError, match="STC_MEIN_TAG_LADDER_SECONDS"):
         TalkConfig.from_env({**BASE, "STC_MEIN_TAG_LADDER_SECONDS": "30,20,10"})
+
+
+def test_analyze_config_needs_only_the_gateway() -> None:
+    from self_talk_coach.conversation.config import AnalyzeConfig
+
+    cfg = AnalyzeConfig.from_env({"GATEWAY_BASE_URL": " https://gw.example/v1 ", "GATEWAY_API_KEY": "gw"})
+    assert cfg.gateway_base_url == "https://gw.example/v1"
+    assert cfg.report_model == "claude-sonnet-5"
+    assert AnalyzeConfig.from_env({**BASE, "STC_REPORT_MODEL": "m"}).report_model == "m"
+
+
+def test_analyze_config_names_missing_keys() -> None:
+    from self_talk_coach.conversation.config import AnalyzeConfig
+
+    with pytest.raises(ConfigError, match="GATEWAY_API_KEY"):
+        AnalyzeConfig.from_env({"GATEWAY_BASE_URL": "u", "DEEPGRAM_API_KEY": "dg"})

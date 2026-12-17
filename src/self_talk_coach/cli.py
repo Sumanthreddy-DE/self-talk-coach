@@ -464,6 +464,51 @@ def report_command(
             raise typer.Exit(code=1) from exc
 
 
+def analysis_client(cfg):
+    from self_talk_coach.conversation.partner import OpenAIChatClient
+
+    return OpenAIChatClient(cfg.gateway_base_url, cfg.gateway_api_key, max_tokens=REPORT_MAX_TOKENS, temperature=0.2)
+
+
+@app.command("analyze")
+def analyze_command(
+    media_id: Annotated[
+        int | None, typer.Option("--media-id", help="Analyze (or re-analyze) only this recording.")
+    ] = None,
+    data_root: ReviewDataRoot = Path("data"),
+) -> None:
+    """Find corrections, better phrasings and English words in transcribed self-talk recordings."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from self_talk_coach.analyze import AnalyzeDeps, analyze_pending
+    from self_talk_coach.conversation.config import AnalyzeConfig, ConfigError
+    from self_talk_coach.domain import AnalysisOutcome
+
+    load_dotenv()
+    try:
+        cfg = AnalyzeConfig.from_env(os.environ)
+    except ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    paths = AppPaths.from_data_root(data_root)
+    _require_review_database(paths)
+    with connect(paths.db_path) as conn:
+        init_db(conn)
+        deps = AnalyzeDeps(conn=conn, client=analysis_client(cfg), model=cfg.report_model, status=typer.echo)
+        try:
+            results = analyze_pending(deps, media_id)
+        except ValueError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+    for outcome in AnalysisOutcome:
+        typer.echo(f"{outcome.value.capitalize()}: {sum(r.outcome == outcome for r in results)}")
+    typer.echo(f"Candidates: {sum(r.candidates for r in results)}")
+    if any(r.candidates for r in results):
+        typer.echo(f"Review them with: stc review list --data-root {data_root}")
+
+
 def choose_start_scenario(deck, read, echo) -> str:
     """Numbered scenario list before the first partner turn; Enter alone = all mixed."""
     for i, name in enumerate(deck.options()):

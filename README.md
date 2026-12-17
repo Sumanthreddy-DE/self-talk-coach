@@ -133,7 +133,14 @@ stc init                                   # create data/ and the SQLite databas
 stc import                                 # move them into the library, skip duplicates
 stc transcribe                             # faster-whisper, default: medium, int8, CPU
 stc export transcripts --format markdown   # or --format json
+stc analyze                                # corrections and better phrasings -> stc review
 ```
+
+`stc analyze` sends each new transcript to the report model in one call (same gateway
+settings as `stc talk`) and stores what it finds as suggestions for `stc review`. Every
+suggestion quotes a segment of the transcript; a finding whose quote is not in that
+segment is dropped and the console says how many. `stc analyze --media-id 3` reruns one
+recording without duplicating suggestions you already decided on.
 
 ## Requirements
 
@@ -207,7 +214,8 @@ that section and says why.
   The only sample in the repo, `samples/synthetic-transcript.json`, is hand-written,
   not a recording.
 - `stc talk` sends your audio to Deepgram and the text to your chat endpoint.
-  `stc transcribe` runs fully offline.
+  `stc transcribe` runs fully offline; `stc analyze` sends the transcript text (no audio)
+  to your chat endpoint.
 
 ## Project layout
 
@@ -217,6 +225,7 @@ src/self_talk_coach/
 ├── conversation/           # stc talk: session loop, partner, STT, TTS, help ladder, banks, report
 ├── db.py, paths.py         # SQLite schema and the data/ layout
 ├── ingest.py, transcribe.py, transcript_export.py   # self-talk library
+├── analyze.py              # stc analyze: self-talk transcript -> review suggestions
 ├── mine.py                 # new-word miner used by the report
 ├── anki.py                 # stc export anki: approved practice items -> .apkg
 └── enrich.py               # card enrichment (stub, not built yet)
