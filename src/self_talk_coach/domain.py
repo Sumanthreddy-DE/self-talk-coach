@@ -75,7 +75,7 @@ class CandidateStatus(StrEnum):
 
 
 class CandidateType(StrEnum):
-    """Kind of learning candidate; values shared with the M3 first-language-analysis plan."""
+    """Kind of learning candidate, from conversation reports and self-talk analysis."""
 
     GRAMMAR_CORRECTION = "grammar_correction"
     PHRASE_UPGRADE = "phrase_upgrade"
@@ -105,4 +105,26 @@ class NewCandidate:
     candidate_type: CandidateType
     original_text: str
     suggested_text: str
+    explanation: str
+
+
+ANALYSIS_PRODUCER = "self_talk_analysis"
+
+
+class AnalysisOutcome(StrEnum):
+    """Outcome category for one recording in an `stc analyze` run."""
+
+    ANALYZED = "analyzed"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class NewSegmentCandidate:
+    """A learning candidate found in one self-talk transcript segment."""
+
+    transcript_segment_id: int
+    candidate_type: CandidateType
+    original_text: str
+    suggested_text: str | None
     explanation: str
