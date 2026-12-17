@@ -89,6 +89,11 @@ def test_parse_rejects_output_without_json() -> None:
         parse_segment_findings("Sorry, I cannot help.")
 
 
+def test_parse_names_an_empty_answer() -> None:
+    with pytest.raises(ReportFormatError, match="empty answer"):
+        parse_segment_findings("  ")
+
+
 def test_verify_keeps_only_quotes_in_the_named_segment() -> None:
     kept, dropped = verify_segment_findings(parse_segment_findings(json.dumps(FINDINGS)), SEGMENTS)
     assert [e.original for e in kept.errors] == ["ich habe gegangen", "gegangen zum Supermarkt"]

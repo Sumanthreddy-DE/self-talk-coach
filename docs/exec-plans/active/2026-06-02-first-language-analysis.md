@@ -2,7 +2,7 @@
 
 **Status:** active
 **Last verified:** 2026-12-17
-**Status evidence:** rewritten 2026-12-17 (factory run) after the 2026-12-13 decision below; built on branch `factory/first-language-analysis`.
+**Status evidence:** rewritten 2026-12-17 (factory run) after the 2026-12-13 decision below; tasks 1–5 built and tested on branch `factory/first-language-analysis` (not merged); task 6 (live run on real recordings) open.
 
 **Goal:** Milestone 3: `stc analyze` turns stored self-talk transcripts (Whisper segments of the
 recording library) into pending learning candidates — corrections, phrase upgrades and
@@ -67,17 +67,32 @@ Segments get the same treatment as conversations:
 ## Tasks
 
 - [x] 1. Rewrite this plan (Option B).
-- [ ] 2. Domain + DB: enum, producer, index, queries, idempotent insert, replace; tests in
+- [x] 2. Domain + DB: enum, producer, index, queries, idempotent insert, replace; tests in
       `tests/test_analyze_db.py`; schema literal in `tests/test_db.py` 3 → 4.
-- [ ] 3. `analyze.py`: prompt, parse, verify, orchestration; tests in `tests/test_analyze.py`
+- [x] 3. `analyze.py`: prompt, parse, verify, orchestration; tests in `tests/test_analyze.py`
       with a fake `ChatClient` (drops, status lines, failure path, rerun keeps decisions,
       empty transcript).
-- [ ] 4. `stc analyze` CLI + config; CLI test with a fake client.
-- [ ] 5. README workflow line; full test run; ruff.
+- [x] 4. `stc analyze` CLI + config; CLI test with a fake client.
+- [x] 5. README workflow line; full test run; ruff.
 - [ ] 6. Live check on the laptop DB (Sumanth): back up `data/db/self_talk_coach.sqlite` first,
       in the same `&&` chain, then `stc analyze --media-id <one recording>`; read the candidates
       with `stc review list` and judge whether the findings are real errors. The prompt has not
       met a real Whisper transcript yet.
+
+## Live check on the VPS (2026-12-17, factory run)
+
+Real gateway, `claude-sonnet-5`, scratch DB (no real data): first 4 segments of
+`samples/synthetic-transcript.json` (clean German) plus 3 segments with planted learner errors.
+Result: 5 candidates, 0 dropped. All 4 planted errors found (verb second after `Gestern`/`Danach`,
+`weil … habe` verb-final, `bin … gegangen`, reflexive `mich … fokussieren`), `late` → `spät` as
+vocabulary, each on the right segment; no finding on the 4 clean segments.
+
+Gateway latency was the problem that day: a 1-segment call took 25–60 s, and a 15-segment call
+returned no answer at all after 100–150 s (twice). `stc analyze` reports that as a failure with the
+reason ("empty answer from the model …") and retries on the next run, but a real 10-minute
+recording (~100 segments) may not get through the gateway in one call. If task 6 shows this,
+split a recording into fixed chunks of segments (one call per chunk, same quote check) — a
+change to the "one call per recording" decision, so Sumanth decides.
 
 ## Risks
 

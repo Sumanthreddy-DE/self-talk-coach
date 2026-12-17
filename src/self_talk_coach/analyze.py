@@ -114,6 +114,8 @@ def build_messages(segments: Sequence[Segment]) -> list[dict[str, str]]:
 
 
 def parse_segment_findings(raw: str) -> SegmentFindings:
+    if not raw.strip():
+        raise ReportFormatError("empty answer from the model (gateway timeout? long recording?)")
     match = _OBJECT.search(_FENCE.sub("", raw))
     if not match:
         raise ReportFormatError(f"No JSON object in: {raw[:80]!r}")
