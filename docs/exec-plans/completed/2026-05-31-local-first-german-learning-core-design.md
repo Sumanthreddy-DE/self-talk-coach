@@ -328,6 +328,11 @@ Implementation status: planned in `docs/superpowers/plans/2026-06-01-transcripti
 - Link every candidate to a transcript segment.
 - Store candidates as pending review items.
 
+Built 2026-12-17 as `stc analyze` (plan `docs/exec-plans/active/2026-06-02-first-language-analysis.md`):
+one report-LLM call per recording with quotes verified per segment (ADR 0006), not a rule catalog.
+Vocabulary candidates are the English words the learner used, with the German word; words he
+already said are not mined as new.
+
 ### Milestone 4: Review Queue
 
 - List pending candidates.

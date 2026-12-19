@@ -7,18 +7,20 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from self_talk_coach.domain import (
+    ANALYSIS_PRODUCER,
     CONVERSATION_PRODUCER,
     CandidateStatus,
     ConversationStatus,
     DateConfidence,
     MediaStatus,
     NewCandidate,
+    NewSegmentCandidate,
     ReportStatus,
     TranscriptStatus,
     TurnSpeaker,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def connect(db_path: Path | str) -> sqlite3.Connection:
@@ -157,6 +159,12 @@ def init_db(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE learning_candidates ADD COLUMN turn_id INTEGER REFERENCES turns(id) ON DELETE SET NULL"
         )
+    # Schema 4: one candidate per segment, type, quote and suggestion; reruns of `stc analyze` never duplicate.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_candidates_segment_identity "
+        "ON learning_candidates(transcript_segment_id, candidate_type, original_text, "
+        "COALESCE(suggested_text, '')) WHERE transcript_segment_id IS NOT NULL"
+    )
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
@@ -471,6 +479,61 @@ def replace_conversation_candidates(
         conn.execute("RELEASE SAVEPOINT replace_candidates")
         raise
     conn.execute("RELEASE SAVEPOINT replace_candidates")
+
+
+def list_media_files_for_analysis(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Transcribed recordings with a completed transcript, oldest session first."""
+    return conn.execute(
+        """
+        SELECT media_files.*, transcripts.id AS transcript_id
+        FROM media_files
+        JOIN transcripts ON transcripts.media_file_id = media_files.id
+        WHERE media_files.status = ? AND transcripts.status = ?
+        ORDER BY media_files.inferred_session_at, media_files.id
+        """,
+        (MediaStatus.TRANSCRIBED.value, TranscriptStatus.COMPLETED.value),
+    ).fetchall()
+
+
+def list_transcript_segments(conn: sqlite3.Connection, transcript_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM transcript_segments WHERE transcript_id = ? ORDER BY start_seconds, id",
+        (transcript_id,),
+    ).fetchall()
+
+
+def insert_learning_candidate(conn: sqlite3.Connection, candidate: NewSegmentCandidate) -> int | None:
+    """Insert a pending self-talk candidate; None when the same one already exists (any status)."""
+    cursor = conn.execute(
+        """
+        INSERT OR IGNORE INTO learning_candidates
+            (candidate_type, transcript_segment_id, original_text, suggested_text, explanation, producer)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (candidate.candidate_type.value, candidate.transcript_segment_id, candidate.original_text,
+         candidate.suggested_text, candidate.explanation, ANALYSIS_PRODUCER),
+    )
+    return int(cursor.lastrowid) if cursor.rowcount else None
+
+
+def replace_transcript_candidates(
+    conn: sqlite3.Connection, transcript_id: int, candidates: Iterable[NewSegmentCandidate]
+) -> int:
+    """Refresh one transcript's pending analysis candidates, preserving decisions; return the number inserted."""
+    conn.execute("SAVEPOINT replace_transcript_candidates")
+    try:
+        conn.execute(
+            "DELETE FROM learning_candidates WHERE producer = ? AND status = ? AND transcript_segment_id IN "
+            "(SELECT id FROM transcript_segments WHERE transcript_id = ?)",
+            (ANALYSIS_PRODUCER, CandidateStatus.PENDING.value, transcript_id),
+        )
+        inserted = sum(insert_learning_candidate(conn, c) is not None for c in candidates)
+    except Exception:
+        conn.execute("ROLLBACK TO SAVEPOINT replace_transcript_candidates")
+        conn.execute("RELEASE SAVEPOINT replace_transcript_candidates")
+        raise
+    conn.execute("RELEASE SAVEPOINT replace_transcript_candidates")
+    return inserted
 
 
 def list_conversation_candidates(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:

@@ -128,6 +128,16 @@ def _norm(text: str) -> str:
     return " " + " ".join(_NOT_WORD.sub(" ", text.lower()).split()) + " "
 
 
+def contains_quote(text: str, quote: str) -> bool:
+    """True when `quote` is a non-empty run of whole words in `text` (case and punctuation ignored)."""
+    return bool(_norm(quote).strip()) and _norm(quote) in _norm(text)
+
+
+def same_words(a: str, b: str) -> bool:
+    """True when two strings differ only in case or punctuation (an STT artefact, never a learner error)."""
+    return _norm(a) == _norm(b)
+
+
 def verify_findings(findings: ReportFindings, turns: Sequence[Turn]) -> tuple[ReportFindings, int]:
     """Keep only findings whose quote is in that learner turn: the report never claims words he did not say.
 

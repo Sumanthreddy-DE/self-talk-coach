@@ -61,3 +61,26 @@ class TalkConfig:
             report_model=env.get("STC_REPORT_MODEL", "claude-sonnet-5"),
             mein_tag_ladder=mein_tag_ladder,
         )
+
+
+_ANALYZE_REQUIRED = ("GATEWAY_BASE_URL", "GATEWAY_API_KEY")
+
+
+@dataclass(frozen=True)
+class AnalyzeConfig:
+    """Settings for `stc analyze`: the gateway and the report model only (no Deepgram, no question banks)."""
+
+    gateway_base_url: str
+    gateway_api_key: str
+    report_model: str
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> AnalyzeConfig:
+        missing = [name for name in _ANALYZE_REQUIRED if not env.get(name, "").strip()]
+        if missing:
+            raise ConfigError(f"Missing in .env: {', '.join(missing)}")
+        return cls(
+            gateway_base_url=env["GATEWAY_BASE_URL"].strip(),
+            gateway_api_key=env["GATEWAY_API_KEY"].strip(),
+            report_model=env.get("STC_REPORT_MODEL", "claude-sonnet-5"),
+        )
