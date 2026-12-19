@@ -2,7 +2,7 @@
 
 **Status:** active
 **Last verified:** 2026-12-17
-**Status evidence:** rewritten 2026-12-17 (factory run) after the 2026-12-13 decision below; tasks 1–5 built and tested on branch `factory/first-language-analysis` (not merged); task 6 (live run on real recordings) open.
+**Status evidence:** rewritten 2026-12-17 (factory run) after the 2026-12-13 decision below; tasks 1–5 built and tested and merged to `main` (`63e4f3f`, 2026-12-19); task 6 (live run on real recordings) open.
 
 **Goal:** Milestone 3: `stc analyze` turns stored self-talk transcripts (Whisper segments of the
 recording library) into pending learning candidates — corrections, phrase upgrades and
