@@ -13,7 +13,7 @@ self-talk videos.
 > Dazu kommt eine lokale Mediathek: eigene Selbstgespräch-Videos importieren und mit
 > faster-whisper offline transkribieren.
 
-Built for one learner (me, around B1) who wants to speak more and freeze less.
+Built for one learner (me) who wants to speak more and freeze less.
 It is a personal tool, shared as-is.
 
 ## What it does
