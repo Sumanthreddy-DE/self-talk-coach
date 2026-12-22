@@ -36,3 +36,8 @@ before: 242 passed in 22.60s; lint-arch PASS   after: 264 passed in 20.29s; lint
 - 61a25d0 collapsed file groups with searchable counts; 8e4416f explicit named-topic instructions in both languages; 1dba736 restored transcript and Stop via Discussion or topic selection.
 - Restart API test: disabling restoration returned 200 instead of 409; restored, Stop and new session passed. `node /tmp/opencode-practice-web/ui.cjs` -> OK DOM for groups, search and restart.
 - c1–c5 OK; c6 OK 3450 note lines checked; c7 264 before → 273 passed in 24.91s; c8 All checks passed!; c9 lint-arch PASS. Live provider and browser recheck pending.
+
+## Fix round 2
+- a734823 repeats the system task above the JSON. 862f50c / a140e27 reject Markdown, CJK and over-300-character speech with InvalidReply and fallback. Per coordinator, only follow-ups require `?`; openings may be requests.
+- 7dc70b9 / 2cec7d2 bound web synthesis to 20 seconds. A slow fake showed the worker timeout left collection running, so the final version cancels the EdgeVoice stream. 0f4f65c verifies the opening and notice persist without audio.
+- c1–c5 OK; c6 OK 3450 note lines checked; c7 294 passed in 30.49s; c8 All checks passed!; c9 lint-arch PASS. Live gateway and voice recheck remains with the coordinator.
