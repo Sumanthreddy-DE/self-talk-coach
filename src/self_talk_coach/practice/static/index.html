@@ -86,6 +86,7 @@
     <div id="session" hidden>
       <div class="row"><strong class="label" id="sessionStatus"></strong><button id="stop" class="stop">Stop</button>
         <button id="new" hidden>New discussion</button></div>
+      <p id="resumed" class="notice" hidden>Discussion resumed. Continue here or press Stop to start a new discussion.</p>
       <h1 id="title"></h1><ol class="log" id="chat" role="log" aria-label="Transcript"></ol>
       <button id="retry" hidden>Retry partner reply</button><article id="notes"></article>
     </div>
@@ -162,9 +163,10 @@ function show(name) {
   }
   window.scrollTo(0,0);
 }
-function choose(id) {
-  if (active) throw new Error('Stop the current discussion before starting another.');
-  show('discussion'); $('topic').value = id;
+async function choose(id) {
+  $('topic').value = id;
+  if (await resumeActive()) return;
+  show('discussion');
   $('setup').hidden = false; $('session').hidden = true;
 }
 function catalog() {
@@ -264,7 +266,9 @@ function renderSession(s, play = false) {
   $('setup').hidden = true; $('session').hidden = false;
   $('title').textContent = s.title; $('sessionStatus').textContent = `${s.language.toUpperCase()} · ${s.status.replaceAll('_',' ')}`;
   $('stop').hidden = !active; $('new').hidden = active; $('retry').hidden = true;
+  $('resumed').hidden = !active || play;
   $('chat').replaceChildren(); s.entries.forEach(e => bubble(e,play));
+  if (active && !play) $('stop').scrollIntoView({block:'nearest'});
   $('notes').replaceChildren();
   if (s.notes) {
     for (const line of s.notes.split('\n')) {
@@ -278,6 +282,13 @@ function renderSession(s, play = false) {
 async function openSession(id) {
   const s = await api(`/api/discussions/${id}`);
   show('discussion'); renderSession(s);
+}
+async function resumeActive() {
+  const {discussions} = await api('/api/history');
+  const current = discussions.find(s => s.status === 'active');
+  if (!current) return false;
+  await openSession(current.id);
+  return true;
 }
 async function loadHistory() {
   const data = await api('/api/history'); $('past').replaceChildren();
@@ -296,12 +307,7 @@ for (const tab of tabs) tab.onclick = () => run(async () => {
   show(tab.dataset.view);
   if (view === 'today') await today();
   if (view === 'history') await loadHistory();
-  if (view === 'discussion') {
-    const {discussions} = await api('/api/history');
-    const current = discussions.find(s => s.status === 'active');
-    if (current) await openSession(current.id);
-    else if (active) await openSession(sid);
-  }
+  if (view === 'discussion' && !await resumeActive() && active) await openSession(sid);
 }, 'Loading…');
 $('language').onchange = () => { if (view === 'today') run(today,'Preparing question…'); };
 $('start').onclick = () => run(async () => {
@@ -309,7 +315,7 @@ $('start').onclick = () => run(async () => {
   const data = await post('/api/discussions',{topic_id,language});
   renderSession({...data,language,status:'active',title:corpus.topics.find(t => t.id === topic_id).title},true);
 },'Preparing the opening question…');
-$('new').onclick = () => choose($('topic').value);
+$('new').onclick = () => run(() => choose($('topic').value));
 async function reply() {
   $('status').textContent = 'Waiting for the partner…'; $('retry').hidden = false;
   const {entries} = await post(endpoint() + '/reply');
@@ -334,7 +340,7 @@ $('composer').onsubmit = e => {
 };
 $('stop').onclick = () => run(async () => {
   player?.pause(); await post(endpoint() + '/stop');
-  active = false; controls(); $('stop').hidden = true; $('sessionStatus').textContent = 'Writing notes…';
+  active = false; controls(); $('stop').hidden = $('resumed').hidden = true; $('sessionStatus').textContent = 'Writing notes…';
   const signal = AbortSignal.timeout(60000);
   try {
     while (!signal.aborted) {

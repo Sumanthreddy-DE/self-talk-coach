@@ -217,6 +217,29 @@ def test_notes_write_error_preserves_transcript(web, monkeypatch):
     assert client.get(first['entries'][0]['audio']).status_code == 404
 
 
+def test_restart_preserves_active_discussion_for_stop_and_releases_slot(tmp_path):
+    fake = Fake()
+    deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
+    config = PracticeConfig((ROOT,), data_dir=tmp_path)
+    with TestClient(server.create_app(config, deps)) as client:
+        first = start(client, fake).json()
+        path = '/api/discussions/' + first['id']
+        client.post(path + '/turn', json={'text': 'Green leaves.'})
+
+    with TestClient(server.create_app(config, deps)) as restarted:
+        rows = restarted.get('/api/history').json()['discussions']
+        assert [row['id'] for row in rows if row['status'] == 'active'] == [first['id']]
+        resumed = restarted.get(path).json()
+        assert resumed['entries'][-1]['text'] == 'Green leaves.'
+        assert resumed['entries'][0]['audio'] is None
+        assert start(restarted, fake).status_code == 409
+        fake.responses = [NOTES]
+        assert restarted.post(path + '/stop').json()['status'] == 'writing_notes'
+        assert restarted.get(path).json()['status'] == 'done'
+        second = start(restarted, fake, 'en')
+        assert second.status_code == 200 and second.json()['id'] != first['id']
+
+
 def test_invalid_input_and_cross_site_requests(web):
     client, fake = web
     assert client.get('/api/discussions/invalid').status_code == 404
