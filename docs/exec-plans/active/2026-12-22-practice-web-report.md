@@ -41,3 +41,7 @@ before: 242 passed in 22.60s; lint-arch PASS   after: 264 passed in 20.29s; lint
 - a734823 repeats the system task above the JSON. 862f50c / a140e27 reject Markdown, CJK and over-300-character speech with InvalidReply and fallback. Per coordinator, only follow-ups require `?`; openings may be requests.
 - 7dc70b9 / 2cec7d2 bound web synthesis to 20 seconds. A slow fake showed the worker timeout left collection running, so the final version cancels the EdgeVoice stream. 0f4f65c verifies the opening and notice persist without audio.
 - c1–c5 OK; c6 OK 3450 note lines checked; c7 294 passed in 30.49s; c8 All checks passed!; c9 lint-arch PASS. Live gateway and voice recheck remains with the coordinator.
+
+## Fix round 3
+- German improvement, opening, reply and notes prompts now explicitly address the learner with du and never Sie. Opening and reply prompts in both languages define the partner/learner roles and require the partner to ask while the learner answers.
+- Added prompt-content tests for German du rules and role rules in English and German; c1–c6 OK, c7 297 passed in 35.85s, c8 All checks passed!, c9 lint-arch PASS.

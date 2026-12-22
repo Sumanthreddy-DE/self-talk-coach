@@ -91,6 +91,36 @@ def test_only_follow_ups_need_a_question_mark(text):
     assert reply.text == 'What else?' and 'InvalidReply' in reply.notice
 
 
+def test_german_partner_and_report_prompts_use_du_and_keep_roles_clear():
+    opening = Chat(
+        'Erklär mir bitte den Alltag?', 'Erzähl mehr?',
+        '{"improved":"Ich gehe.","changes":[]}',
+        '{"covered":[],"missed":[],"errors":[],"phrasing":[]}',
+    )
+    coach.discussion_opening(opening, models=['one'], title='Alltag', body='notes', language='de')
+    coach.discussion_reply(opening, models=['one'], title='Alltag', body='notes', language='de', entries=ENTRIES)
+    coach.improve_answer(opening, models=['one'], question='Was?', answer='Ich gehe.', language='de')
+    coach.discussion_notes(opening, models=['one'], title='Alltag', body='notes', language='de', entries=ENTRIES)
+    for messages in (call[1] for call in opening.calls):
+        assert any(word in messages[0]['content'].lower() for word in ('du', 'dich'))
+    for call in opening.calls[:2]:
+        for message in call[1]:
+            content = message['content'].lower()
+            assert 'partner' in content or 'gesprächspartner' in content
+            assert 'learner' in content or 'lerner' in content
+
+
+@pytest.mark.parametrize('language', ['en', 'de'])
+def test_partner_role_rule_in_both_languages(language):
+    chat = Chat('Explain?', 'Why?')
+    coach.discussion_opening(chat, models=['one'], title='Topic', body='notes', language=language)
+    coach.discussion_reply(chat, models=['one'], title='Topic', body='notes', language=language, entries=ENTRIES)
+    for call in chat.calls:
+        for message in call[1]:
+            assert 'partner' in message['content'].lower() or 'gesprächspartner' in message['content'].lower()
+            assert 'learner' in message['content'].lower() or 'lerner' in message['content'].lower()
+
+
 def test_translation_is_not_filtered_as_partner_speech():
     result = coach.translate_question(Chat('**Blüten**'), models=['one'], question='Flowers?', language='de')
     assert result.text == '**Blüten**' and result.notice is None

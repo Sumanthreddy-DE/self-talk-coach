@@ -123,7 +123,8 @@ def improve_answer(client: ChatClient, *, models: Sequence[str], question: str,
                    answer: str, language: str) -> Improvement:
     instruction = (
         'Fix grammar, wording and natural phrasing. Preserve the meaning and add no facts. '
-        'Return only JSON {"improved":str,"changes":[{"you_said":str,"better":str,"why":str}]}. '
+        + ('Address the learner with du, never Sie. ' if language == 'de' else '')
+        + 'Return only JSON {"improved":str,"changes":[{"you_said":str,"better":str,"why":str}]}. '
         'Copy you_said verbatim from the answer; explain only key changes.'
     )
     result, model, notice = _ask(client, models, language, instruction,
@@ -147,10 +148,10 @@ def discussion_opening(client: ChatClient, *, models: Sequence[str], title: str,
                        body: str, language: str) -> Reply:
     instruction = (
         'Bitte in einer kurzen Frage um eine Erklärung. Nenne das Thema ausdrücklich in der '
-        'Frage: Verwende den Titel aus „topic“ auf Deutsch, nicht nur „das Thema“.'
+        'Frage: Verwende den Titel aus „topic“ auf Deutsch, nicht nur „das Thema“. Sprich den Lerner mit du an, nie mit Sie. Du bist der Gesprächspartner, nicht der Lerner; der Lerner antwortet auf deine Frage.'
         if language == "de" else
         'Ask one short question inviting an explanation. Name the topic explicitly in the '
-        'question: use the title from "topic" in English, not just "this topic".'
+        'question: use the title from "topic" in English, not just "this topic". You are the partner, not the learner; learner entries are the person you speak to, you ask and the learner answers.'
     )
     return Reply(*_ask(client, models, language, instruction + " No answer or commentary. Plain text.",
                        _context(title, body), _partner_text))
@@ -158,8 +159,11 @@ def discussion_opening(client: ChatClient, *, models: Sequence[str], title: str,
 
 def discussion_reply(client: ChatClient, *, models: Sequence[str], title: str, body: str,
                      language: str, entries: Sequence[dict]) -> Reply:
-    instruction = ("Stelle genau eine kurze Folge- oder Gegenfrage zur letzten Aussage."
-                   if language == "de" else "Ask one short follow-up or counter-question about the last answer.")
+    instruction = (
+        "Stelle genau eine kurze Folge- oder Gegenfrage zur letzten Aussage. Sprich den Lerner mit du an, nie mit Sie. Du bist der Gesprächspartner, nicht der Lerner; der Lerner antwortet auf deine Frage."
+        if language == "de" else
+        "Ask one short follow-up or counter-question about the last answer. You are the partner, not the learner; learner entries are the person you speak to, you ask and the learner answers."
+    )
     instruction += (" Probe a gap or assumption using the reference. No lecture, answers, corrections "
                     "or recasts. Return only the question in plain text.")
     return Reply(*_ask(client, models, language, instruction, _context(title, body, entries), _follow_up))
@@ -174,6 +178,8 @@ def discussion_notes(client: ChatClient, *, models: Sequence[str], title: str, b
         '{"covered":[str],"missed":[str],"errors":[{"you_said":str,"better":str,"why":str}],'
         '"phrasing":[{"you_said":str,"better":str}]}. Use empty arrays if needed.'
     )
+    if language == 'de':
+        instruction += ' Address the learner with du, never Sie.'
     result, model, notice = _ask(client, models, language, instruction, _context(title, body, entries),
                                  _Findings.model_validate_json, timeout=120)
     learner = [e["text"] for e in entries if e["role"] == "learner"]
