@@ -30,3 +30,9 @@ before: 242 passed in 22.60s; lint-arch PASS   after: 264 passed in 20.29s; lint
 - none
 ## Not verified
 - c10 MANUAL: live VPS text/voice, four-turn discussions in both languages and screenshot review belong to the coordinator. Only simulated media and providers were used; review was inline.
+
+## Fix round 1
+- 368642b partner 2000 tokens; 8c6e7b0 reports 6000 with distinct fallback and notices; be9a707 EmptyReply / InvalidReply. Fake gateway verified request budgets and retry counts.
+- 61a25d0 collapsed file groups with searchable counts; 8e4416f explicit named-topic instructions in both languages; 1dba736 restored transcript and Stop via Discussion or topic selection.
+- Restart API test: disabling restoration returned 200 instead of 409; restored, Stop and new session passed. `node /tmp/opencode-practice-web/ui.cjs` -> OK DOM for groups, search and restart.
+- c1–c5 OK; c6 OK 3450 note lines checked; c7 264 before → 273 passed in 24.91s; c8 All checks passed!; c9 lint-arch PASS. Live provider and browser recheck pending.
