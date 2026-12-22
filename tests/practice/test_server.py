@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,7 @@ class Fake:
         self.responses = []
         self.heard = []
         self.transcript = 'green'
+        self.fail_synthesize = False
         self.started = Event()
         self.release = Event()
 
@@ -44,7 +46,7 @@ class Fake:
         return self.transcript
 
     def synthesize(self, text, language):
-        if text == 'silent':
+        if self.fail_synthesize or text == 'silent':
             raise OSError('private')
         return language.encode()
 
@@ -61,7 +63,7 @@ def web(tmp_path):
 
 def start(client, fake, language='de'):
     topic = client.get('/api/topics').json()['topics'][0]
-    fake.responses.append('Explain.')
+    fake.responses.append('Explain the garden?')
     return client.post('/api/discussions', json={'topic_id': topic['id'], 'language': language})
 
 
@@ -79,7 +81,17 @@ def gateway(tmp_path, monkeypatch):
 
     chat = SimpleNamespace(completions=SimpleNamespace(create=complete))
     monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=chat))
-    monkeypatch.setattr(server, 'EdgeVoice', lambda voice: SimpleNamespace(synthesize=lambda text: b'mp3'))
+    async def collect(text, rate):
+        if text == 'Why so slow?':
+            try:
+                await asyncio.sleep(1)
+            finally:
+                fake.release.set()
+        return b'mp3'
+
+    monkeypatch.setattr(server, 'EdgeVoice', lambda voice: SimpleNamespace(
+        synthesize=lambda text: asyncio.run(collect(text, '+0%')),
+    ))
     monkeypatch.setattr(server.uvicorn, 'run', lambda app, **kwargs: apps.append(app))
     server.serve(PracticeConfig((ROOT,), data_dir=tmp_path, gateway_base_url='https://example.invalid',
                                 gateway_api_key='fake', deepgram_api_key='fake'))
@@ -95,6 +107,32 @@ def test_web_partner_allows_room_for_reasoning_and_answer(gateway):
     fake.responses.append('Why green?')
     assert client.post(path + '/reply').json()['entries'][-1]['text'] == 'Why green?'
     assert [r['max_tokens'] for r in requests] == [2000, 2000]
+
+
+def test_slow_tts_is_bounded_and_keeps_partner_entry(gateway, monkeypatch):
+    client, fake, _ = gateway
+    monkeypatch.setattr(server, 'TTS_TIMEOUT_SECONDS', 0.01)
+    fake.responses = ['Why so slow?']
+    response = client.post('/api/discussions', json={
+        'topic_id': client.get('/api/topics').json()['topics'][0]['id'], 'language': 'en',
+    })
+    assert response.status_code == 200
+    entries = response.json()['entries']
+    assert [entry['role'] for entry in entries] == ['notice', 'partner']
+    assert 'TimeoutError' in entries[0]['text'] and entries[1]['audio'] is None
+
+
+def test_start_tts_failure_returns_saved_partner_entry_and_notice(web):
+    client, fake = web
+    fake.responses = ['What grows?']
+    fake.fail_synthesize = True
+    topic = client.get('/api/topics').json()['topics'][0]['id']
+    response = client.post('/api/discussions', json={'topic_id': topic, 'language': 'en'})
+    assert response.status_code == 200
+    entries = response.json()['entries']
+    assert [entry['role'] for entry in entries] == ['notice', 'partner']
+    assert 'OSError' in entries[0]['text'] and entries[1]['text'] == 'What grows?'
+    assert entries[1]['audio'] is None
 
 
 def test_reports_have_room_for_german_notes_and_do_not_retry_identical_model(gateway):

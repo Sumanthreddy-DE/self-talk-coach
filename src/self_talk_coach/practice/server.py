@@ -1,6 +1,7 @@
 """Single-user practice API. Blocking provider calls run in FastAPI's worker pool."""
 
 import random
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -28,6 +29,7 @@ from .store import PracticeStore, atomic_write_text
 
 Language = Literal["en", "de"]
 MAX_UPLOAD = 16 * 1024 * 1024
+TTS_TIMEOUT_SECONDS = 20.0
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,19 @@ def _reason(step: str, exc: Exception) -> str:
     return f"{step} failed ({type(exc).__name__})"
 
 
+def _bounded_synthesize(synthesize: Callable[[], bytes], timeout: float | None = None) -> bytes:
+    timeout = TTS_TIMEOUT_SECONDS if timeout is None else timeout
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(synthesize)
+    try:
+        return future.result(timeout=timeout)
+    except FutureTimeout:
+        future.cancel()
+        raise TimeoutError from None
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+
 class _Practice:
     def __init__(self, config: PracticeConfig, deps: WebDeps) -> None:
         self.config = config
@@ -158,7 +173,7 @@ class _Practice:
             self.append(session, _entry("notice", reply.notice))
         url = None
         try:
-            audio = self.deps.synthesize(reply.text, session["language"])
+            audio = _bounded_synthesize(lambda: self.deps.synthesize(reply.text, session["language"]))
             if not audio:
                 raise ValueError("Empty audio")
         except Exception as exc:
