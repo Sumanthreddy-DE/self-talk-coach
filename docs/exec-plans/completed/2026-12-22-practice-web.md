@@ -1,6 +1,6 @@
 # Plan: practice-web (browser practice app)
 
-**Status:** active
+**Status:** done
 **Last verified:** 2026-12-22
 **Replaces:** BACKLOG `web-ui` and `two-questions-daily`
 **Builder:** GPT-6.3 Astra (`dlab/gpt-6-3-astra`) through `citadel delegation`, one worker, branch `gpt/practice-web`. Claude writes this plan, the brief and the checks, then reviews. Nothing merges without Sumanth's yes.
