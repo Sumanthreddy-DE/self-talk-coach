@@ -69,6 +69,29 @@ def test_instruction_is_repeated_at_top_of_user_message_for_gateway_ignoring_sys
     assert user['content'].endswith(json.dumps({'topic': 'Seeds', 'reference': 'Sunflower harvest', 'turns': []}))
 
 
+@pytest.mark.parametrize('bad', [
+    '你发来的 JSON 里没有说明需要我做什么',
+    '# Reference notes\n- a long summary',
+    '**Covered:** reference notes',
+    'One sentence.\n1. Another sentence.',
+    'A' * 301,
+])
+def test_partner_opening_and_reply_reject_unusable_shapes(bad):
+    for call in (coach.discussion_opening, coach.discussion_reply):
+        kwargs = dict(TOPIC, entries=ENTRIES) if call is coach.discussion_reply else TOPIC
+        result = call(Chat(bad, 'Can you explain when RAG vs fine-tuning should be chosen for knowledge versus behavior?'), **kwargs)
+        assert result.model == 'two' and 'one failed (InvalidReply)' in result.notice
+
+
+@pytest.mark.parametrize('good', [
+    'Can you explain when RAG vs fine-tuning should be chosen for knowledge versus behavior?',
+    'Können Sie mir bitte den Alltag in Deutschland erklären?',
+])
+def test_partner_question_guard_accepts_real_question_shapes(good):
+    result = coach.discussion_opening(Chat(good), **TOPIC)
+    assert result.text == good
+
+
 @pytest.mark.parametrize('raw', ['{"covered":[', '{"covered":"private"}'])
 def test_invalid_json_or_schema_names_the_cause_without_quoting_model_output(raw):
     with pytest.raises(coach.CoachUnavailable) as caught:
