@@ -292,6 +292,29 @@ def export_anki_command(
     typer.echo(f"Anki package: {result.path}")
 
 
+@app.command("web")
+def web_command(
+    port: Annotated[int | None, typer.Option("--port", min=1, max=65535)] = None,
+) -> None:
+    """Start the local browser practice app."""
+    import os
+    from dataclasses import replace
+
+    from dotenv import load_dotenv
+
+    from self_talk_coach.conversation.config import ConfigError
+    from self_talk_coach.practice.config import PracticeConfig
+    from self_talk_coach.practice.server import serve
+
+    load_dotenv()
+    try:
+        config = PracticeConfig.from_env(os.environ)
+        serve(config if port is None else replace(config, port=port))
+    except ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
 @app.command("talk")
 def talk_command(
     scenario: Annotated[

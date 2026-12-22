@@ -1,0 +1,363 @@
+"""Single-user practice API. Blocking provider calls run in FastAPI's worker pool."""
+
+import asyncio
+import random
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from pathlib import Path
+from threading import Lock
+from typing import Annotated, Literal
+
+import uvicorn
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ValidationError
+
+from self_talk_coach.conversation.config import ConfigError
+from self_talk_coach.conversation.partner import ChatClient, OpenAIChatClient
+from self_talk_coach.conversation.stt import DeepgramTranscriber
+from self_talk_coach.conversation.tts import EdgeVoice
+
+from . import coach
+from .config import PracticeConfig
+from .corpus import Corpus, load_corpus
+from .store import PracticeStore, atomic_write_text
+
+Language = Literal["en", "de"]
+MAX_UPLOAD = 16 * 1024 * 1024
+TTS_TIMEOUT_SECONDS = 20.0
+
+
+@dataclass(frozen=True)
+class WebDeps:
+    chat: ChatClient
+    transcribe: Callable[[bytes, str, str], str]
+    synthesize: Callable[[str, str], bytes]
+    today: Callable[[], date]
+    now: Callable[[], datetime]
+    report_chat: ChatClient | None = None
+
+
+class Start(BaseModel):
+    topic_id: str
+    language: Language
+
+
+class Text(BaseModel):
+    text: str
+
+
+async def _upload(request: Request) -> tuple[bytes, str]:
+    content_type = request.headers.get("content-type", "")
+    media = content_type.partition(";")[0].strip().lower()
+    if media != "application/json" and not media.startswith("audio/"):
+        raise HTTPException(415, "Send text as JSON or upload audio")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_UPLOAD:
+            raise HTTPException(413, "Recording too large. Try a shorter answer.")
+        data.extend(chunk)
+    return bytes(data), content_type
+
+
+Upload = Annotated[tuple[bytes, str], Depends(_upload)]
+
+
+def _input(upload: Upload, deps: WebDeps, language: str) -> tuple[str, str]:
+    data, content_type = upload
+    if content_type.lower().startswith("audio/"):
+        try:
+            text = deps.transcribe(data, content_type, language).strip() if data else ""
+        except Exception as exc:
+            raise HTTPException(422, f"STT failed ({type(exc).__name__})") from None
+        if not text:
+            raise HTTPException(422, "No speech detected. Record again or type an answer.")
+        return "voice", text
+    try:
+        text = Text.model_validate_json(data).text.strip()
+    except ValidationError:
+        raise HTTPException(422, "Expected a text answer") from None
+    if not text:
+        raise HTTPException(422, "Type an answer first")
+    return "text", text
+
+
+def _entry(role: str, text: str, audio: str | None = None) -> dict:
+    return {"role": role, "text": text, "audio": audio}
+
+
+def _reason(step: str, exc: Exception) -> str:
+    if isinstance(exc, coach.CoachUnavailable):
+        return f"{step}: {exc}"
+    return f"{step} failed ({type(exc).__name__})"
+
+
+class _Practice:
+    def __init__(self, config: PracticeConfig, deps: WebDeps) -> None:
+        self.config = config
+        self.deps = deps
+        self.corpus = load_corpus(config.roots, config.skip)
+        self.store = PracticeStore(config.data_dir)
+        self.models = tuple(dict.fromkeys((config.partner_model, config.fallback_model)))
+        self.report_models = tuple(dict.fromkeys((config.report_model, config.fallback_model)))
+        self.report = deps.report_chat or deps.chat
+        self.audio: dict[str, dict[int, bytes]] = {}
+        self.lock = Lock()
+        self.active: str | None = None
+        # A process restart loses the background task and in-memory audio, not the transcript.
+        for previous in self.store.history()["discussions"]:
+            if previous["status"] == "active":
+                self.active = previous["id"]
+            elif previous["status"] == "writing_notes":
+                record = self.store.load_discussion(previous["id"])
+                self._failed(record, "Notes interrupted by server restart")
+
+    def day(self, day: date) -> dict:
+        try:
+            return self.store.daily(day, self.corpus)
+        except ValueError:
+            raise HTTPException(404, "No daily question available. Check the topic files.") from None
+
+    def answer(self, language: Language, upload: Upload, day: date | None = None) -> dict:
+        today = self.deps.today()
+        if day is not None and day != today:
+            raise HTTPException(409, "The day changed. Open Today again before answering.")
+        question = self.day(today)["question"]
+        kind, text = _input(upload, self.deps, language)
+        attempt = {"time": self.deps.now().isoformat(), "language": language, "input": kind, "answer": text}
+        try:
+            result = coach.improve_answer(self.report, models=self.report_models,
+                                          question=question["text"], answer=text, language=language)
+            attempt.update(asdict(result))
+        except coach.CoachUnavailable as exc:
+            attempt.update(improved=None, changes=[], dropped=0, model=self.config.report_model,
+                           notice=_reason("Improvement", exc))
+        self.store.add_attempt(today, attempt)
+        return attempt
+
+    @contextmanager
+    def exclusive(self, sid: str | None = None) -> Iterator[None]:
+        # Reject overlapping writes immediately, including two simultaneous openings.
+        if not self.lock.acquire(blocking=False):
+            raise HTTPException(409, "Discussion busy. Wait for the current turn.")
+        try:
+            if self.active != sid:
+                raise HTTPException(409, "Another discussion is active or this discussion ended")
+            yield
+        finally:
+            self.lock.release()
+
+    def append(self, session: dict, entry: dict) -> None:
+        session["entries"].append(entry)
+        self.store.save_discussion(session["id"], session)
+
+    def speak(self, session: dict, reply: coach.Reply) -> None:
+        if reply.notice:
+            self.append(session, _entry("notice", reply.notice))
+        url = None
+        try:
+            audio = self.deps.synthesize(reply.text, session["language"])
+            if not audio:
+                raise ValueError("Empty audio")
+        except Exception as exc:
+            self.append(session, _entry("notice", _reason("TTS", exc)))
+        else:
+            sid, n = session["id"], len(session["entries"])
+            self.audio.setdefault(sid, {})[n] = audio
+            url = f"/api/audio/{sid}/{n}"
+        self.append(session, _entry("partner", reply.text, url))
+
+    def start(self, start: Start) -> dict:
+        with self.exclusive():
+            corpus = self.corpus
+            topic = next((t for t in corpus.topics if t.id == start.topic_id), None)
+            if topic is None:
+                raise HTTPException(404, "Unknown topic")
+            try:
+                reply = coach.discussion_opening(self.deps.chat, models=self.models, title=topic.title,
+                                                 body=corpus.topic_body(topic.id), language=start.language)
+            except (OSError, UnicodeError, KeyError, coach.CoachUnavailable) as exc:
+                raise HTTPException(503, _reason("Opening", exc)) from None
+            self.active = self.store.new_discussion(topic, start.language, self.deps.now())
+            session = self.store.load_discussion(self.active)
+            self.speak(session, reply)
+            return {"id": self.active, "entries": session["entries"]}
+
+    def turn(self, sid: str, upload: Upload) -> dict:
+        with self.exclusive(sid):
+            session = self.store.load_discussion(sid)
+            try:
+                _, text = _input(upload, self.deps, session["language"])
+            except HTTPException as exc:
+                self.append(session, _entry("notice", exc.detail))
+                raise
+            entry = _entry("learner", text)
+            self.append(session, entry)
+            return {"entries": [entry]}
+
+    def _context(self, session: dict) -> dict:
+        return {"title": session["title"], "language": session["language"], "entries": session["entries"],
+                "body": self.corpus.topic_body(session["topic_id"])}
+
+    def reply(self, sid: str) -> dict:
+        with self.exclusive(sid):
+            session = self.store.load_discussion(sid)
+            offset = len(session["entries"])
+            try:
+                reply = coach.discussion_reply(self.deps.chat, models=self.models, **self._context(session))
+            except (OSError, UnicodeError, KeyError, coach.CoachUnavailable) as exc:
+                self.append(session, _entry("notice", _reason("Reply", exc)))
+            else:
+                self.speak(session, reply)
+            return {"entries": session["entries"][offset:]}
+
+    def stop(self, sid: str, tasks: BackgroundTasks) -> dict:
+        with self.exclusive(sid):
+            session = self.store.load_discussion(sid)
+            session["status"] = "writing_notes"
+            self.store.save_discussion(sid, session)
+            tasks.add_task(self.write_notes, session)
+            self.active = None
+            return {"status": "writing_notes"}
+
+    def _failed(self, session: dict, reason: str) -> None:
+        session.update(status="notes_failed", error=reason)
+        self.append(session, _entry("notice", reason))
+
+    def write_notes(self, session: dict) -> None:
+        sid = session["id"]
+        try:
+            result = coach.discussion_notes(self.report, models=self.report_models,
+                                            **self._context(session))
+            if result.notice:
+                self.append(session, _entry("notice", result.notice))
+            atomic_write_text(self.store.notes_path(sid), result.markdown)
+        except Exception as exc:
+            self._failed(session, _reason("Notes", exc))
+        else:
+            session.update(status="done", dropped=result.dropped, model=result.model)
+            self.store.save_discussion(sid, session)
+        finally:
+            self.audio.pop(sid, None)
+
+    def discussion(self, sid: str) -> dict:
+        try:
+            session = self.store.load_discussion(sid)
+        except (FileNotFoundError, ValueError):
+            raise HTTPException(404, "Unknown discussion") from None
+        session["notes"] = None
+        if session["status"] == "done":
+            session["notes"] = self.store.notes_path(sid).read_text(encoding="utf-8")
+        for i, entry in enumerate(session["entries"]):
+            if i not in self.audio.get(sid, {}):
+                entry["audio"] = None
+        return session
+
+    def play(self, sid: str, n: int) -> Response:
+        audio = self.audio.get(sid, {}).get(n)
+        if not audio:
+            raise HTTPException(404, "Audio unavailable")
+        return Response(audio, media_type="audio/mpeg")
+
+
+def _index(corpus: Corpus) -> dict:
+    topics = Counter(t.file for t in corpus.topics)
+    source = {t.id: t.file for t in corpus.topics}
+    questions = Counter(source[q.topic_id] for q in corpus.questions)
+    files = [{"file": f, "topics": topics[f], "questions": questions[f]} for f in corpus.files]
+    return {"files": files, "skipped": corpus.skipped, "topics": corpus.topics, "questions": corpus.questions}
+
+
+def _browse(app: FastAPI, practice: _Practice) -> None:
+    @app.get("/")
+    def page() -> FileResponse:
+        return FileResponse(Path(__file__).parent / "static/index.html")
+
+    @app.get("/api/topics")
+    def topics(reload: bool = False) -> dict:
+        if reload:
+            practice.corpus = load_corpus(practice.config.roots, practice.config.skip)
+        return _index(practice.corpus)
+
+    @app.get("/api/random")
+    def random_question() -> dict:
+        questions = practice.corpus.questions
+        if not questions:
+            raise HTTPException(404, "No questions found")
+        return {"question": random.choice(questions)}
+
+    @app.get("/api/daily")
+    def daily(language: Language | None = None) -> dict:
+        record = practice.day(practice.deps.today())
+        question = record["question"]
+        if language and language != question["language"]:
+            try:
+                reply = coach.translate_question(practice.deps.chat, models=practice.models,
+                                                 question=question["text"], language=language)
+                record.update(prompt=reply.text, notice=reply.notice)
+            except coach.CoachUnavailable as exc:
+                record.update(notice=_reason("Translation; showing original", exc))
+        return record
+
+    @app.get("/api/history/{day}")
+    def past(day: date) -> dict:
+        try:
+            return practice.store.load_day(day)
+        except FileNotFoundError:
+            raise HTTPException(404, "Unknown practice day") from None
+
+
+def create_app(config: PracticeConfig, deps: WebDeps) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    practice = _Practice(config, deps)
+
+    @app.middleware("http")
+    async def local_page(request: Request, call_next: Callable) -> Response:
+        if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            return JSONResponse({"detail": "Use the practice page"}, status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid practice request"}, status_code=422)
+
+    _browse(app, practice)
+    app.post("/api/daily/answer")(practice.answer)
+    app.get("/api/history")(practice.store.history)
+    app.post("/api/discussions")(practice.start)
+    app.post("/api/discussions/{sid}/turn")(practice.turn)
+    app.post("/api/discussions/{sid}/reply")(practice.reply)
+    app.post("/api/discussions/{sid}/stop")(practice.stop)
+    app.get("/api/discussions/{sid}")(practice.discussion)
+    app.get("/api/audio/{sid}/{n}")(practice.play)
+    return app
+
+
+def serve(config: PracticeConfig) -> None:
+    if not (config.gateway_base_url and config.gateway_api_key and config.deepgram_api_key):
+        raise ConfigError("Set GATEWAY_BASE_URL, GATEWAY_API_KEY and DEEPGRAM_API_KEY for stc web")
+    stt = DeepgramTranscriber(config.deepgram_api_key)
+    voices = {"de": EdgeVoice(config.tts_voice_de), "en": EdgeVoice(config.tts_voice_en)}
+
+    def synthesize(text: str, language: str) -> bytes:
+        # EdgeVoice.synthesize owns its event loop. Bound the underlying stream instead
+        # so a timeout cancels collection rather than leaving a worker running.
+        stream = voices[language]._collect(text, "+0%")
+        return asyncio.run(asyncio.wait_for(stream, timeout=TTS_TIMEOUT_SECONDS))
+
+    gateway = config.gateway_base_url, config.gateway_api_key
+    deps = WebDeps(
+        chat=OpenAIChatClient(*gateway, max_tokens=2000),
+        report_chat=OpenAIChatClient(*gateway, max_tokens=6000, temperature=0.2),
+        transcribe=lambda data, mime, lang: stt.transcribe(data, content_type=mime, language=lang).text,
+        synthesize=synthesize,
+        today=date.today, now=datetime.now,
+    )
+    uvicorn.run(create_app(config, deps), host="127.0.0.1", port=config.port, access_log=False)

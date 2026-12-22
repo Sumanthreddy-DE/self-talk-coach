@@ -52,11 +52,13 @@ class DeepgramTranscriber:
         self._post = post
         self._timeout = timeout
 
-    def transcribe(self, wav_bytes: bytes) -> LearnerTranscript:
+    def transcribe(
+        self, wav_bytes: bytes, *, language: str = "de", content_type: str = "audio/wav"
+    ) -> LearnerTranscript:
         resp = self._post(
             DEEPGRAM_URL,
-            params=DEEPGRAM_PARAMS,
-            headers={"Authorization": f"Token {self._api_key}", "Content-Type": "audio/wav"},
+            params={**DEEPGRAM_PARAMS, "language": language},
+            headers={"Authorization": f"Token {self._api_key}", "Content-Type": content_type},
             data=wav_bytes,
             timeout=self._timeout,
         )
@@ -71,4 +73,4 @@ class DeepgramTranscriber:
             )
             for w in alt.get("words", [])
         )
-        return LearnerTranscript(text=alt.get("transcript", ""), words=words, model=self.model_name)
+        return LearnerTranscript(text=alt.get("transcript", ""), words=words, model=f"deepgram:nova-3:{language}")

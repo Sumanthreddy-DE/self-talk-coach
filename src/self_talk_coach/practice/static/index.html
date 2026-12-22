@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice · Self-talk coach</title>
+<style>
+  :root { --ink:#192f32; --sea:#116454; --mint:#dff1e8; --line:#d5dfd9; --muted:#526965;
+    color:var(--ink); background:#f5f6f1; font:16px/1.55 system-ui,sans-serif; }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  body { max-width:920px; margin:auto; padding:clamp(12px,4vw,42px); overflow-wrap:anywhere }
+  header,nav,.row,form { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap }
+  header { justify-content:space-between; margin-bottom:1.5rem }
+  header strong { font-size:1.2rem; letter-spacing:-.04em }
+  svg { vertical-align:middle; margin-right:.5rem }
+  nav { border-bottom:1px solid var(--line); gap:0; margin-bottom:1.4rem }
+  button,select,textarea,input { font:inherit; color:inherit; background:white; padding:.55rem .9rem;
+    border:1px solid var(--line); border-radius:.65rem; max-width:100%; min-width:0 }
+  button,select,summary { cursor:pointer }
+  button { font-weight:600 }
+  button:hover:not(:disabled),summary:hover { background:var(--mint); color:var(--sea) }
+  button:disabled { cursor:default; opacity:.5 }
+  :focus-visible { outline:3px solid #d08d31; outline-offset:2px }
+  nav button { background:none; border:0; border-bottom:3px solid transparent; border-radius:0;
+    flex:1; padding:.7rem .15rem; font-size:clamp(.8rem,3.7vw,1rem) }
+  nav [aria-current] { color:var(--sea); border-color:var(--sea) }
+  .primary { color:white; border-color:var(--sea); background:var(--sea) }
+  .stop,button[aria-pressed=true] { color:white; background:#9d392f }
+  h1,h2,h3,p { margin:.45rem 0 1rem }
+  h1 { font:normal clamp(1.7rem,5vw,2.4rem)/1.2 Georgia,serif; letter-spacing:-.03em }
+  h2 { font-size:1.15rem }
+  h3,.label { font-size:.78rem; text-transform:uppercase; letter-spacing:.1em; color:var(--sea) }
+  small,.muted { color:var(--muted) }
+  article,details,form { background:white; border:1px solid var(--line); border-radius:1rem;
+    padding:clamp(.85rem,3vw,1.4rem); margin:.8rem 0 }
+  summary { font-weight:600 }
+  #catalog details details { margin-bottom:0; padding:.75rem 1rem; background:#f5f6f1 }
+  #catalog summary small { font-weight:400 }
+  .prompt { background:#e2efe6; border:0; padding:clamp(1rem,4vw,2rem) }
+  .stretch { flex:1; min-width:8rem }
+  .list { display:grid; gap:.55rem; margin:1rem 0 }
+  .list button { text-align:left; font-weight:500 }
+  ul { padding-left:1.3rem }
+  .log { padding:0; list-style:none; display:grid; gap:.65rem }
+  .log li { white-space:pre-wrap; padding:.85rem 1rem; max-width:88%; border-radius:1rem;
+    background:white; border:1px solid var(--line); justify-self:start }
+  .log li.learner { background:var(--mint); justify-self:end }
+  .log li.notice, .notice, [role=alert]:not(:empty) { padding:.65rem; background:#fff0d8;
+    color:#7d371b; border-radius:.6rem; margin:.55rem 0; max-width:100% }
+  .log small { display:block; font-weight:650 }
+  audio { display:block; max-width:100%; height:38px; margin-top:.6rem }
+  #status:not(:empty) { color:var(--sea); padding:.4rem 0 }
+  #status:empty, [role=alert]:empty { display:none }
+  textarea { flex:1 0 100%; resize:vertical }
+  form { position:sticky; bottom:.4rem; box-shadow:0 .25rem 1.25rem #1834270a }
+  #notes,.answer { white-space:pre-wrap }
+  #notes:empty { display:none }
+  #stop,#send { margin-left:auto }
+  @media(max-width:480px) { body { font-size:.95rem } header { margin-bottom:.8rem }
+    header strong { font-size:1rem } form small { display:none } .log li { max-width:100% } }
+</style>
+<header>
+  <strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#116454"/><path stroke="white" stroke-linecap="round" stroke-width="2.5" d="M8 14v4m5-9v14m6-11v8m5-6v4"/></svg>Self-talk coach</strong>
+  <select id="language" aria-label="Practice language"><option value="en">English</option><option value="de">Deutsch</option></select>
+</header>
+<nav aria-label="Practice">
+  <button data-view="topics">Topics</button><button data-view="today">Today</button>
+  <button data-view="discussion">Discussion</button><button data-view="history">History</button>
+</nav>
+<main>
+  <div id="error" role="alert"></div><div id="status" role="status"></div>
+  <section id="topics">
+    <div class="row"><h1 class="stretch">Explore topics</h1><button id="reload">Reload files</button>
+      <button class="primary" id="random">Random question</button></div>
+    <article class="prompt" id="draw" hidden></article>
+    <div class="row"><input type="search" class="stretch" id="search" placeholder="Search topics and questions" aria-label="Search topics and questions"><small id="count"></small></div>
+    <div id="catalog"></div><details><summary id="fileCount">Source files</summary><div id="files"></div></details>
+  </section>
+  <section id="today" hidden>
+    <article class="prompt"><strong class="label" id="date"></strong><h1 id="question"></h1><div id="translation"></div></article>
+    <div id="attempts"></div>
+  </section>
+  <section id="discussion" hidden>
+    <div id="setup"><h1>Discuss a topic</h1><p>Explain it in your own words. Your partner will ask one question at a time.</p>
+      <div class="row"><select class="stretch" id="topic" aria-label="Discussion topic"></select><button class="primary" id="start">Start discussion</button></div></div>
+    <div id="session" hidden>
+      <div class="row"><strong class="label" id="sessionStatus"></strong><button id="stop" class="stop">Stop</button>
+        <button id="new" hidden>New discussion</button></div>
+      <p id="resumed" class="notice" hidden>Discussion resumed. Continue here or press Stop to start a new discussion.</p>
+      <h1 id="title"></h1><ol class="log" id="chat" role="log" aria-label="Transcript"></ol>
+      <button id="retry" hidden>Retry partner reply</button><article id="notes"></article>
+    </div>
+  </section>
+  <section id="history" hidden>
+    <h1>Practice history</h1><h2>Daily questions</h2><div class="list" id="days"></div>
+    <div id="past"></div><h2>Discussions</h2><div class="list" id="sessions"></div>
+  </section>
+  <form id="composer" hidden>
+    <textarea id="text" rows="2" aria-label="Your answer" placeholder="Type an answer, or record your voice…"></textarea>
+    <button type="button" id="record" aria-pressed="false">● Record</button><small>or press Space</small>
+    <button class="primary" id="send">Send text</button>
+  </form>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tabs = document.querySelectorAll('nav button');
+const mime = 'audio/webm;codecs=opus';
+let view = 'topics', corpus, day, sid, active = false, busy = false, recorder, player;
+const drafts = {today:'', discussion:''};
+const lang = () => $('language').value;
+const endpoint = () => `/api/discussions/${sid}`;
+function node(tag, text, cls = '') {
+  const el = document.createElement(tag);
+  el.className = cls; el.textContent = text;
+  return el;
+}
+function action(text, fn) {
+  const button = node('button', text);
+  button.onclick = () => run(fn);
+  return button;
+}
+function alertUser(reason) {
+  $('error').textContent = reason;
+  if (view === 'discussion' && active) bubble({role:'notice', text:reason});
+  else $('error').scrollIntoView({block:'nearest'});
+}
+async function api(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => null);
+  options?.signal?.throwIfAborted();
+  if (!response.ok || !data) throw new Error(data?.detail || `Request failed (${response.status})`);
+  return data;
+}
+function post(url, body) {
+  if (body instanceof Blob) return api(url, {method:'POST', headers:{'Content-Type':mime}, body});
+  return api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+}
+function controls() {
+  const recording = !!recorder;
+  document.querySelectorAll('button,select,textarea').forEach(el => el.disabled = busy || recording);
+  $('record').disabled = busy;
+  $('record').textContent = recording ? '■ Stop & send' : '● Record';
+  $('record').setAttribute('aria-pressed', recording);
+  $('language').disabled ||= view === 'discussion' && active;
+  $('start').disabled ||= !$('topic').value;
+  $('composer').hidden = !(view === 'today' && day || view === 'discussion' && active);
+}
+async function run(fn, status = '') {
+  if (busy || recorder) return;
+  busy = true; controls(); $('error').textContent = ''; $('status').textContent = status;
+  try { await fn(); }
+  catch (err) { alertUser(err instanceof TypeError ? 'Connection failed. Check the practice server.' : err.message); }
+  finally { busy = false; $('status').textContent = ''; controls(); }
+}
+function show(name) {
+  if (view in drafts) drafts[view] = $('text').value;
+  player?.pause(); view = name; $('text').value = drafts[name] || '';
+  for (const tab of tabs) {
+    const selected = tab.dataset.view === name;
+    $(tab.dataset.view).hidden = !selected;
+    if (selected) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current');
+  }
+  window.scrollTo(0,0);
+}
+async function choose(id) {
+  $('topic').value = id;
+  if (await resumeActive()) return;
+  show('discussion');
+  $('setup').hidden = false; $('session').hidden = true;
+}
+function catalog() {
+  const query = $('search').value.trim().toLowerCase();
+  const questions = new Map();
+  for (const q of corpus.questions) {
+    if (!questions.has(q.topic_id)) questions.set(q.topic_id, []);
+    questions.get(q.topic_id).push(q.text);
+  }
+  const groups = new Map();
+  let matches = 0;
+  for (const t of corpus.topics) {
+    const qs = questions.get(t.id) || [];
+    if (![t.title,t.file,...qs].join(' ').toLowerCase().includes(query)) continue;
+    if (!groups.has(t.file)) groups.set(t.file, []);
+    matches++;
+    const card = node('details',''), summary = node('summary',t.title);
+    if (query && qs.some(q => q.toLowerCase().includes(query))) card.setAttribute('open','');
+    summary.append(node('small',` · ${qs.length} Q · ${t.language.toUpperCase()}`));
+    const items = node('ul','');
+    qs.forEach(q => items.append(node('li',q)));
+    card.append(summary,items,action('Discuss topic', () => choose(t.id)));
+    groups.get(t.file).push(card);
+  }
+  const list = document.createDocumentFragment();
+  for (const {file,topics,questions} of corpus.files) {
+    const cards = groups.get(file) || [];
+    if (query && !cards.length) continue;
+    const group = node('details',''), summary = node('summary',file);
+    if (query) group.setAttribute('open','');
+    const count = query ? `${cards.length} of ${topics}` : topics;
+    summary.append(node('small',` · ${count} topic${topics === 1 ? '' : 's'} · ${questions} question${questions === 1 ? '' : 's'}`));
+    group.append(summary,...cards);
+    if (!cards.length) group.append(node('p','No topic headings in this file.'));
+    list.append(group);
+  }
+  $('count').textContent = `${matches} topics · ${corpus.questions.length} total questions`;
+  if (!list.childElementCount) list.append(node('p','No matching topics. Check your search or source files.'));
+  $('catalog').replaceChildren(list);
+}
+async function loadTopics(reload = false) {
+  corpus = await api('/api/topics' + (reload ? '?reload=1' : ''));
+  $('draw').hidden = true;
+  $('topic').replaceChildren(...corpus.topics.map(t => new Option(`${t.title} · ${t.file}`,t.id)));
+  $('fileCount').textContent = `Source files · ${corpus.files.length} included · ${corpus.skipped.length} skipped`;
+  $('files').replaceChildren(...corpus.files.map(f => node('div',`${f.file} · ${f.topics} topics, ${f.questions} questions`)),
+    node('h3','Skipped'), ...corpus.skipped.map(f => node('div',f)));
+  catalog();
+}
+$('search').oninput = catalog;
+$('reload').onclick = () => run(() => loadTopics(true),'Reading topic files…');
+$('random').onclick = () => run(async () => {
+  const {question:q} = await api('/api/random');
+  $('draw').replaceChildren(node('h2',q.text),action('Discuss this topic', () => choose(q.topic_id)));
+  $('draw').hidden = false;
+});
+function attempt(a) {
+  const card = node('article','');
+  card.append(node('small',`${a.time.slice(11,16)} · ${a.language.toUpperCase()} · ${a.input}`),
+    node('h3','Your answer'),node('p',a.answer,'answer'));
+  if (a.notice) card.append(node('div',a.notice,'notice'));
+  if (a.improved) {
+    card.append(node('h3','Improved version'),node('p',a.improved,'answer'));
+    if (a.changes.length) card.append(node('h3','Key changes'));
+    for (const c of a.changes) card.append(node('div',`${c.you_said} → ${c.better}`),node('p',c.why,'muted'));
+    card.append(node('small',`${a.model} · ${a.dropped} unverified changes omitted`));
+  }
+  return card;
+}
+async function today() {
+  day = null; $('attempts').replaceChildren(); $('translation').replaceChildren();
+  $('date').textContent = ''; $('question').textContent = 'Daily question';
+  day = await api(`/api/daily?language=${lang()}`);
+  $('date').textContent = day.date + ' · Question of the day';
+  $('question').textContent = day.prompt || day.question.text;
+  if (day.prompt) $('translation').append(node('small',day.question.text));
+  if (day.notice) $('translation').append(node('div',day.notice,'notice'));
+  $('attempts').replaceChildren(...day.attempts.reverse().map(attempt));
+}
+function bubble(entry, play = false) {
+  const li = node('li','',entry.role);
+  li.append(node('small',({learner:'You',partner:'Partner',notice:'Notice'})[entry.role]),entry.text);
+  $('chat').append(li);
+  if (entry.audio) {
+    const audio = new Audio(entry.audio); audio.controls = true; li.append(audio);
+    audio.onerror = () => alertUser('Playback failed. The transcript is still available.');
+    audio.onplay = () => { if (player !== audio) player?.pause(); player = audio; };
+    if (play) audio.play().catch(e => {
+      if (e.name === 'NotAllowedError') alertUser('Audio playback blocked. Press play on the partner message.');
+      else if (e.name !== 'AbortError') alertUser('Audio playback failed. Use the transcript.');
+    });
+  }
+  if (active) li.scrollIntoView({block:'center'});
+}
+function renderSession(s, play = false) {
+  sid = s.id; active = s.status === 'active'; $('language').value = s.language;
+  $('setup').hidden = true; $('session').hidden = false;
+  $('title').textContent = s.title; $('sessionStatus').textContent = `${s.language.toUpperCase()} · ${s.status.replaceAll('_',' ')}`;
+  $('stop').hidden = !active; $('new').hidden = active; $('retry').hidden = true;
+  $('resumed').hidden = !active || play;
+  $('chat').replaceChildren(); s.entries.forEach(e => bubble(e,play));
+  if (active && !play) $('stop').scrollIntoView({block:'nearest'});
+  $('notes').replaceChildren();
+  if (s.notes) {
+    for (const line of s.notes.split('\n')) {
+      if (line.startsWith('## ')) $('notes').append(node('h2',line.slice(3)));
+      else if (line) $('notes').append(node('p',line));
+    }
+    $('notes').append(node('small',`${s.dropped} unverified changes omitted`));
+  }
+  if (s.error) alertUser(s.error);
+}
+async function openSession(id) {
+  const s = await api(`/api/discussions/${id}`);
+  show('discussion'); renderSession(s);
+}
+async function resumeActive() {
+  const {discussions} = await api('/api/history');
+  const current = discussions.find(s => s.status === 'active');
+  if (!current) return false;
+  await openSession(current.id);
+  return true;
+}
+async function loadHistory() {
+  const data = await api('/api/history'); $('past').replaceChildren();
+  $('days').replaceChildren(...data.days.map(d => action(`${d.date} · ${d.question.text} (${d.attempts})`, async () => {
+    const old = await api(`/api/history/${d.date}`);
+    $('past').replaceChildren(node('h2',`${old.date} · ${old.question.text}`),...old.attempts.map(attempt));
+    $('past').scrollIntoView({block:'start'});
+  })));
+  $('sessions').replaceChildren(...data.discussions.map(s => action(
+    `${s.started.slice(0,16).replace('T',' ')} · ${s.title} · ${s.language} · ${s.status.replaceAll('_',' ')}`,
+    () => openSession(s.id))));
+  if (!data.days.length) $('days').textContent = 'Open Today to pick your first question.';
+  if (!data.discussions.length) $('sessions').textContent = 'No discussions yet.';
+}
+for (const tab of tabs) tab.onclick = () => run(async () => {
+  show(tab.dataset.view);
+  if (view === 'today') await today();
+  if (view === 'history') await loadHistory();
+  if (view === 'discussion' && !await resumeActive() && active) await openSession(sid);
+}, 'Loading…');
+$('language').onchange = () => { if (view === 'today') run(today,'Preparing question…'); };
+$('start').onclick = () => run(async () => {
+  const topic_id = $('topic').value, language = lang();
+  const data = await post('/api/discussions',{topic_id,language});
+  renderSession({...data,language,status:'active',title:corpus.topics.find(t => t.id === topic_id).title},true);
+},'Preparing the opening question…');
+$('new').onclick = () => run(() => choose($('topic').value));
+async function reply() {
+  $('status').textContent = 'Waiting for the partner…'; $('retry').hidden = false;
+  const {entries} = await post(endpoint() + '/reply');
+  entries.forEach(e => bubble(e,true));
+  $('retry').hidden = entries.some(e => e.role === 'partner');
+}
+$('retry').onclick = () => run(reply);
+async function submit(body) {
+  player?.pause();
+  if (view === 'today') {
+    const saved = await post(`/api/daily/answer?language=${lang()}&day=${day.date}`,body);
+    $('attempts').prepend(attempt(saved)); $('attempts').scrollIntoView({block:'start'});
+  } else {
+    const {entries} = await post(endpoint() + '/turn',body);
+    entries.forEach(e => bubble(e));
+  }
+  if (!(body instanceof Blob)) $('text').value = drafts[view] = '';
+  if (view === 'discussion') await reply();
+}
+$('composer').onsubmit = e => {
+  e.preventDefault(); run(() => submit({text:$('text').value}), 'Saving answer…');
+};
+$('stop').onclick = () => run(async () => {
+  player?.pause(); await post(endpoint() + '/stop');
+  active = false; controls(); $('stop').hidden = $('resumed').hidden = true; $('sessionStatus').textContent = 'Writing notes…';
+  const signal = AbortSignal.timeout(60000);
+  try {
+    while (!signal.aborted) {
+      await new Promise(resolve => setTimeout(resolve,1000));
+      const s = await api(endpoint(),{signal});
+      if (['done','notes_failed'].includes(s.status)) {
+        renderSession(s); if (s.notes) $('notes').scrollIntoView({block:'start'}); return;
+      }
+    }
+  } catch (err) {
+    if (!signal.aborted) throw err;
+  }
+  $('new').hidden = false;
+  alertUser('Notes are still being prepared. Reopen this discussion in History.');
+},'Writing notes…');
+async function beginRecording() {
+  if (!navigator.mediaDevices || !window.MediaRecorder?.isTypeSupported(mime)) {
+    alertUser('Recording requires HTTPS and a browser supporting WebM/Opus. You can type instead.'); return;
+  }
+  player?.pause();
+  let stream;
+  const release = () => stream?.getTracks().forEach(track => track.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const capture = new MediaRecorder(stream,{mimeType:mime}), chunks = [];
+    capture.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    capture.onerror = () => {
+      capture.onstop = null; release(); recorder = null; controls(); alertUser('Recording failed. Try again or type.');
+    };
+    capture.onstop = () => {
+      release(); recorder = null; controls();
+      run(() => submit(new Blob(chunks,{type:mime})), 'Transcribing answer…');
+    };
+    capture.start(); recorder = capture;
+  } catch (err) {
+    release(); alertUser(err.name === 'NotAllowedError' ? 'Microphone permission denied. Allow access or type an answer.' : 'Microphone unavailable. Check your device or type an answer.');
+  }
+}
+function toggle() {
+  if (busy || $('composer').hidden) return;
+  if (!recorder) run(beginRecording,'Requesting microphone…');
+  else if (recorder.state === 'recording') recorder.stop();
+}
+$('record').onclick = toggle;
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.target.matches('input,textarea,select,audio,[contenteditable]') || $('composer').hidden) return;
+  e.preventDefault(); if (!e.repeat) toggle();
+});
+show('topics'); run(() => loadTopics(),'Reading topics…');
+</script>
+</html>

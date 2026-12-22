@@ -166,8 +166,12 @@ Fill in `.env`:
 
 | Variable | Needed for | Default |
 |---|---|---|
-| `DEEPGRAM_API_KEY` | `stc talk` (required) | none |
-| `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` | `stc talk` (required) | none |
+| `DEEPGRAM_API_KEY` | `stc talk`, `stc web` (required) | none |
+| `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` | `stc talk`, `stc web` (required) | none |
+| `STC_PRACTICE_ROOTS` | `stc web` (required): `;`-separated Markdown folders with distinct names | none |
+| `STC_PRACTICE_SKIP` | `stc web`: `;`-separated globs replacing the defaults; leave unset to keep them | `DEFAULT_SKIP` in `practice/config.py` |
+| `STC_TTS_VOICE_EN` | English discussion voice | `en-US-AvaMultilingualNeural` |
+| `STC_WEB_PORT` | Loopback port for `stc web` | `8791` |
 | `STC_QUESTION_BANKS` | `stc talk` (required): `;`-separated absolute paths to your Markdown banks, read in place | none |
 | `STC_PARTNER_MODEL` | Main partner model | `deepseek-v4-pro` |
 | `STC_FALLBACK_MODEL` | Used when the main model fails | `claude-sonnet-5` |
@@ -207,6 +211,27 @@ directly. For a desktop icon, right-click it → *Send to* → *Desktop (create 
 The new-word list needs the spaCy German model once:
 `.venv\Scripts\python -m spacy download de_core_news_lg`. Without it the report skips
 that section and says why.
+
+## Browser practice (`stc web`)
+
+Set the required variables above and run `stc web` from the repo root on the VPS.
+It listens only on `127.0.0.1:8791` (`--port` overrides the configured port).
+Open the private HTTPS proxy URL in your browser. The microphone requires a
+secure context and a browser that records Opus in WebM. The app has no login;
+restrict access to your own devices.
+
+**Topics** lists Markdown `##` sections, questions and excluded files. Reload
+after editing the folders, draw a random question, or choose a topic to discuss.
+**Today** freezes one question per server day. Choose English or German, type
+an answer or press Record (Space) to start and again to send. Each attempt gets
+its own rewrite and checked changes. In **Discussion**, the language locks when
+you start. Stop to request notes; reopen the transcript or a past day in **History**.
+
+Deepgram receives voice answers, the gateway receives the question or the selected
+topic reference and conversation, and edge-tts receives partner speech. Only the
+selected text is sent for coaching. Answers, transcripts and feedback are saved
+under `data/practice/`, separate from the CLI database. Recordings and reference
+bodies aren't saved. Partner audio is available in memory until notes finish.
 
 ## Privacy
 
