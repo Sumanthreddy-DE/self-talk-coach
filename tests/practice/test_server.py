@@ -1,0 +1,171 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from pathlib import Path
+from threading import Event
+
+import pytest
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from self_talk_coach.cli import app
+from self_talk_coach.practice import server
+from self_talk_coach.practice.config import PracticeConfig
+
+ROOT = Path(__file__).parent / 'fixtures/Garden'
+NOTES = json.dumps({'covered': ['sprouts'], 'missed': [], 'errors': [], 'phrasing': []})
+AUDIO = {'content': b'webm', 'headers': {'content-type': 'audio/webm;codecs=opus'}}
+
+
+class Fake:
+    def __init__(self):
+        self.responses = []
+        self.heard = []
+        self.transcript = 'green'
+        self.started = Event()
+        self.release = Event()
+
+    def complete(self, model, messages, timeout):
+        response = self.responses.pop(0)
+        if response == 'block':
+            self.started.set()
+            assert self.release.wait(5)
+            return NOTES
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def transcribe(self, audio, content_type, language):
+        self.heard.append((audio, content_type, language))
+        if isinstance(self.transcript, Exception):
+            raise self.transcript
+        return self.transcript
+
+    def synthesize(self, text, language):
+        if text == 'silent':
+            raise OSError('private')
+        return language.encode()
+
+
+@pytest.fixture
+def web(tmp_path):
+    fake = Fake()
+    deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, lambda: date(2026, 1, 1),
+                          lambda: datetime(2026, 1, 1, 10))
+    config = PracticeConfig((ROOT,), data_dir=tmp_path)
+    with TestClient(server.create_app(config, deps)) as client:
+        yield client, fake
+
+
+def start(client, fake, language='de'):
+    topic = client.get('/api/topics').json()['topics'][0]
+    fake.responses.append('Explain.')
+    return client.post('/api/discussions', json={'topic_id': topic['id'], 'language': language})
+
+
+def test_daily_history_voice_failure_and_translation(web):
+    client, fake = web
+    topics = client.get('/api/topics?reload=1').json()
+    assert topics['files'][0]['questions'] == 2 and 'carrots' not in str(topics)
+    assert client.get('/api/random').json()['question'] in topics['questions']
+    day = client.get('/api/daily').json()
+    other = 'de' if day['question']['language'] == 'en' else 'en'
+    fake.responses = ['Translated?']
+    assert client.get('/api/daily?language=' + other).json()['prompt'] == 'Translated?'
+    fake.responses = [OSError('private')]
+    saved = client.post('/api/daily/answer?language=en', **AUDIO).json()
+    assert saved['answer'] == 'green' and saved['improved'] is None and 'OSError' in saved['notice']
+    assert 'private' not in saved['notice'] and fake.heard == [(b'webm', 'audio/webm;codecs=opus', 'en')]
+    fake.responses = ['{"improved":"Lush.","changes":[]}']
+    text = client.post('/api/daily/answer?language=de', json={'text': 'grün'}).json()
+    assert text['input'] == 'text' and text['improved'] == 'Lush.'
+    assert client.get('/api/history/2026-01-01').json()['attempts'] == [saved, text]
+    assert client.post('/api/daily/answer?language=en&day=2025-12-31', **AUDIO).status_code == 409
+
+
+def test_session_errors_are_notices_and_notes_failure_clears_audio(web, tmp_path):
+    client, fake = web
+    opened = start(client, fake).json()
+    path = '/api/discussions/' + opened['id']
+    clip = opened['entries'][0]['audio']
+    assert client.get(clip).content == b'de'
+    assert start(client, fake).status_code == 409
+    fake.transcript = TimeoutError('private')
+    assert client.post(path + '/turn', **AUDIO).status_code == 422
+    fake.transcript = ' '
+    assert client.post(path + '/turn', **AUDIO).status_code == 422
+    assert client.post(path + '/turn', json={'text': 'Sprouts.'}).status_code == 200
+    fake.responses = [ValueError('private'), 'silent', OSError('private')]
+    replies = client.post(path + '/reply').json()['entries']
+    assert [r['role'] for r in replies] == ['notice', 'notice', 'partner']
+    assert 'ValueError' in replies[0]['text'] and 'OSError' in replies[1]['text']
+    assert client.post(path + '/stop').json()['status'] == 'writing_notes'
+    session = client.get(path).json()
+    assert session['status'] == 'notes_failed' and 'OSError' in session['error']
+    assert 'private' not in str(session) and 'Sprouts.' in str(session['entries'])
+    assert 'TimeoutError' in session['entries'][1]['text'] and session['entries'][1]['role'] == 'notice'
+    assert client.get(clip).status_code == 404
+    assert not list(tmp_path.rglob('*.mp3')) and not list(tmp_path.rglob('*.webm'))
+    assert client.post(path + '/stop').status_code == 409
+    assert client.post(path + '/turn', **AUDIO).status_code == 409
+
+
+def test_stop_publishes_state_before_notes_and_cleans_only_its_own_audio(web, tmp_path):
+    client, fake = web
+    first = start(client, fake).json()
+    path = '/api/discussions/' + first['id']
+    assert client.post(path + '/turn', **AUDIO).json()['entries'][0]['text'] == 'green'
+    assert fake.heard[-1][2] == 'de'
+    fake.responses = ['block']
+    with ThreadPoolExecutor(1) as pool:
+        stopped = pool.submit(client.post, path + '/stop')
+        try:
+            assert fake.started.wait(3)
+            assert client.get(path).json()['status'] == 'writing_notes'
+            assert client.post(path + '/reply').status_code == 409
+            second = start(client, fake, 'en').json()
+        finally:
+            fake.release.set()
+        assert stopped.result().status_code == 200
+    result = client.get(path).json()
+    assert result['status'] == 'done' and 'sprouts' in result['notes']
+    assert next(tmp_path.rglob('notes.md')).read_text() == result['notes']
+    assert client.get(first['entries'][0]['audio']).status_code == 404
+    assert client.get(second['entries'][0]['audio']).content == b'en'
+    assert len(client.get('/api/history').json()['discussions']) == 2
+
+
+def test_notes_write_error_preserves_transcript(web, monkeypatch):
+    client, fake = web
+    first = start(client, fake).json()
+    path = '/api/discussions/' + first['id']
+    fake.responses = [NOTES]
+
+    def fail(path, text):
+        raise PermissionError('private')
+
+    monkeypatch.setattr(server, 'atomic_write_text', fail)
+    client.post(path + '/stop')
+    session = client.get(path).json()
+    assert session['status'] == 'notes_failed' and 'PermissionError' in session['error']
+    assert session['entries'][0]['text'] == 'Explain.' and 'private' not in str(session)
+    assert client.get(first['entries'][0]['audio']).status_code == 404
+
+
+def test_invalid_input_and_cross_site_requests(web):
+    client, fake = web
+    assert client.get('/api/discussions/invalid').status_code == 404
+    assert client.post('/api/discussions', json={'topic_id': 'invalid', 'language': 'de'}).status_code == 404
+    assert client.post('/api/daily/answer?language=en', json={'text': ' '}).status_code == 422
+    assert client.post('/api/daily/answer?language=en', content=b'bad').status_code == 415
+    assert client.get('/api/topics', headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+    assert not fake.heard
+
+
+def test_cli_overrides_env_port_without_starting_server(monkeypatch):
+    captured = []
+    monkeypatch.setattr('dotenv.load_dotenv', lambda: False)
+    monkeypatch.setenv('STC_PRACTICE_ROOTS', str(ROOT))
+    monkeypatch.setattr(server, 'serve', captured.append)
+    result = CliRunner().invoke(app, ['web', '--port', '8792'])
+    assert result.exit_code == 0 and captured[0].port == 8792
