@@ -124,8 +124,13 @@ def _context(title: str, body: str, entries: Sequence[dict] = ()) -> dict:
 
 def discussion_opening(client: ChatClient, *, models: Sequence[str], title: str,
                        body: str, language: str) -> Reply:
-    instruction = ("Bitte dein Gegenüber kurz, dir das Thema zu erklären."
-                   if language == "de" else "Briefly ask the learner to explain the topic to you.")
+    instruction = (
+        'Bitte in einer kurzen Frage um eine Erklärung. Nenne das Thema ausdrücklich in der '
+        'Frage: Verwende den Titel aus „topic“ auf Deutsch, nicht nur „das Thema“.'
+        if language == "de" else
+        'Ask one short question inviting an explanation. Name the topic explicitly in the '
+        'question: use the title from "topic" in English, not just "this topic".'
+    )
     return Reply(*_ask(client, models, language, instruction + " No answer or commentary. Plain text.",
                        _context(title, body), str))
 

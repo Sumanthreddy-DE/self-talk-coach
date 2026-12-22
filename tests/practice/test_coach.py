@@ -50,6 +50,17 @@ def test_empty_partner_reply_names_the_cause_in_the_fallback_notice():
     assert reply.notice == 'one failed (EmptyReply); using two'
 
 
+@pytest.mark.parametrize(('language', 'requirement'), [
+    ('en', 'name the topic explicitly'), ('de', 'nenne das thema ausdrücklich'),
+])
+def test_opening_requires_a_named_topic_in_both_languages(language, requirement):
+    chat = Chat('Explain seeds?')
+    coach.discussion_opening(chat, **dict(TOPIC, language=language))
+    system, data = chat.calls[0][1]
+    assert requirement in system['content'].lower()
+    assert json.loads(data['content'])['topic'] == 'Seeds'
+
+
 @pytest.mark.parametrize('raw', ['{"covered":[', '{"covered":"private"}'])
 def test_invalid_json_or_schema_names_the_cause_without_quoting_model_output(raw):
     with pytest.raises(coach.CoachUnavailable) as caught:
