@@ -1,0 +1,69 @@
+import json
+
+import pytest
+
+from self_talk_coach.practice import coach
+
+
+class Chat:
+    def __init__(self, *responses):
+        self.responses = iter(responses)
+        self.calls = []
+
+    def complete(self, model, messages, timeout):
+        self.calls.append((model, messages, timeout))
+        response = next(self.responses)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+CHANGE = {'you_said': 'birds eats', 'better': 'birds eat', 'why': 'plural'}
+TOPIC = dict(title='Seeds', body='Sunflower harvest', language='en', models=['one', 'two'])
+ENTRIES = [
+    {'role': 'partner', 'text': 'Which birds?'},
+    {'role': 'notice', 'text': 'internal'},
+    {'role': 'learner', 'text': 'Birds eats seeds.'},
+    {'role': 'learner', 'text': 'Today.'},
+]
+
+
+def test_improvement_retries_invalid_data_and_filters_unverified_quotes():
+    good = json.dumps({'improved': 'Birds eat seeds.', 'changes': [CHANGE, dict(CHANGE, you_said='bird')]})
+    chat = Chat('{}', f'```json\n{good}\n```')
+    result = coach.improve_answer(chat, models=['first', 'second'], question='Food?',
+                                  answer='Birds eats seeds.', language='en')
+    assert result.model == 'second' and 'first' in result.notice
+    assert result.dropped == 1 and [c.better for c in result.changes] == ['birds eat']
+    assert chat.calls[0][2] == 60
+
+
+def test_unavailable_does_not_leak_exception_details():
+    with pytest.raises(coach.CoachUnavailable) as exc:
+        coach.discussion_opening(Chat(TimeoutError('private'), OSError('hidden')), **TOPIC)
+    assert 'TimeoutError' in str(exc.value) and 'OSError' in str(exc.value)
+    assert 'private' not in str(exc.value) and 'hidden' not in str(exc.value)
+
+
+def test_reply_includes_reference_and_learner_but_no_notices():
+    chat = Chat(TimeoutError('private'), 'What about finches?')
+    reply = coach.discussion_reply(chat, **TOPIC, entries=ENTRIES)
+    assert 'one' in reply.notice and 'TimeoutError' in reply.notice and 'private' not in reply.notice
+    messages = str(chat.calls[-1][1])
+    assert 'internal' not in messages and 'Birds eats' in messages and TOPIC['body'] in messages
+
+
+def test_notes_reject_partner_and_cross_turn_quotes():
+    chat = Chat(json.dumps({'covered': ['seeds'], 'missed': ['sunflowers'],
+                            'errors': [CHANGE, dict(CHANGE, you_said='Which birds?')],
+                            'phrasing': [{'you_said': 'seeds Today', 'better': 'bad'}]}))
+    notes = coach.discussion_notes(chat, **dict(TOPIC, language='de'), entries=ENTRIES)
+    assert notes.dropped == 2 and 'Which birds' not in notes.markdown and 'bad' not in notes.markdown
+    assert '## Besser formulieren' in notes.markdown and 'birds eat' in notes.markdown
+    assert chat.calls[0][2] == 120
+
+
+def test_daily_translation_uses_only_question():
+    chat = Chat('Was fressen Vögel?')
+    result = coach.translate_question(chat, models=['one'], question='What do birds eat?', language='de')
+    assert result.text == 'Was fressen Vögel?' and 'German' in chat.calls[0][1][0]['content']
