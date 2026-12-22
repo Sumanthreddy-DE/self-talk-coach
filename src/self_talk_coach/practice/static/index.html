@@ -34,6 +34,8 @@
   article,details,form { background:white; border:1px solid var(--line); border-radius:1rem;
     padding:clamp(.85rem,3vw,1.4rem); margin:.8rem 0 }
   summary { font-weight:600 }
+  #catalog details details { margin-bottom:0; padding:.75rem 1rem; background:#f5f6f1 }
+  #catalog summary small { font-weight:400 }
   .prompt { background:#e2efe6; border:0; padding:clamp(1rem,4vw,2rem) }
   .stretch { flex:1; min-width:8rem }
   .list { display:grid; gap:.55rem; margin:1rem 0 }
@@ -166,24 +168,40 @@ function choose(id) {
   $('setup').hidden = false; $('session').hidden = true;
 }
 function catalog() {
-  const query = $('search').value.toLowerCase();
-  const groups = new Map();
+  const query = $('search').value.trim().toLowerCase();
+  const questions = new Map();
   for (const q of corpus.questions) {
-    if (!groups.has(q.topic_id)) groups.set(q.topic_id, []);
-    groups.get(q.topic_id).push(q.text);
+    if (!questions.has(q.topic_id)) questions.set(q.topic_id, []);
+    questions.get(q.topic_id).push(q.text);
+  }
+  const groups = new Map();
+  let matches = 0;
+  for (const t of corpus.topics) {
+    const qs = questions.get(t.id) || [];
+    if (![t.title,t.file,...qs].join(' ').toLowerCase().includes(query)) continue;
+    if (!groups.has(t.file)) groups.set(t.file, []);
+    matches++;
+    const card = node('details',''), summary = node('summary',t.title);
+    if (query && qs.some(q => q.toLowerCase().includes(query))) card.setAttribute('open','');
+    summary.append(node('small',` · ${qs.length} Q · ${t.language.toUpperCase()}`));
+    const items = node('ul','');
+    qs.forEach(q => items.append(node('li',q)));
+    card.append(summary,items,action('Discuss topic', () => choose(t.id)));
+    groups.get(t.file).push(card);
   }
   const list = document.createDocumentFragment();
-  for (const t of corpus.topics) {
-    const qs = groups.get(t.id) || [];
-    if (![t.id,...qs].join(' ').toLowerCase().includes(query)) continue;
-    const card = node('details',''), summary = node('summary',t.title);
-    summary.append(node('small',` · ${qs.length} Q · ${t.language.toUpperCase()}`));
-    card.append(summary,node('small',t.file));
-    const questions = node('ul','');
-    qs.forEach(q => questions.append(node('li',q)));
-    card.append(questions,action('Discuss topic', () => choose(t.id))); list.append(card);
+  for (const {file,topics,questions} of corpus.files) {
+    const cards = groups.get(file) || [];
+    if (query && !cards.length) continue;
+    const group = node('details',''), summary = node('summary',file);
+    if (query) group.setAttribute('open','');
+    const count = query ? `${cards.length} of ${topics}` : topics;
+    summary.append(node('small',` · ${count} topic${topics === 1 ? '' : 's'} · ${questions} question${questions === 1 ? '' : 's'}`));
+    group.append(summary,...cards);
+    if (!cards.length) group.append(node('p','No topic headings in this file.'));
+    list.append(group);
   }
-  $('count').textContent = `${list.childElementCount} topics · ${corpus.questions.length} total questions`;
+  $('count').textContent = `${matches} topics · ${corpus.questions.length} total questions`;
   if (!list.childElementCount) list.append(node('p','No matching topics. Check your search or source files.'));
   $('catalog').replaceChildren(list);
 }
