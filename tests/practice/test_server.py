@@ -1,4 +1,5 @@
 import json
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
@@ -169,3 +170,14 @@ def test_cli_overrides_env_port_without_starting_server(monkeypatch):
     monkeypatch.setattr(server, 'serve', captured.append)
     result = CliRunner().invoke(app, ['web', '--port', '8792'])
     assert result.exit_code == 0 and captured[0].port == 8792
+
+
+def test_practice_page_is_packaged_and_private(web):
+    client, _ = web
+    response = client.get('/')
+    assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
+    assert 'role="log"' in response.text and 'role="alert"' in response.text
+    assert 'text/html' in response.headers['content-type']
+    config = tomllib.loads((ROOT.parents[3] / 'pyproject.toml').read_text())
+    assets = config['tool']['setuptools']['package-data']['self_talk_coach.practice']
+    assert any(Path('static/index.html').match(pattern) for pattern in assets)

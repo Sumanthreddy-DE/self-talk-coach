@@ -51,6 +51,9 @@ stc = "self_talk_coach.cli:app"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"self_talk_coach.practice" = ["static/index.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
