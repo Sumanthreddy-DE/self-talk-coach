@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -62,6 +63,38 @@ def start(client, fake, language='de'):
     topic = client.get('/api/topics').json()['topics'][0]
     fake.responses.append('Explain.')
     return client.post('/api/discussions', json={'topic_id': topic['id'], 'language': language})
+
+
+@pytest.fixture
+def gateway(tmp_path, monkeypatch):
+    """Exercise the real web client wiring, replacing only network and audio boundaries."""
+    fake = Fake()
+    requests = []
+    apps = []
+
+    def complete(**kwargs):
+        requests.append(kwargs)
+        message = SimpleNamespace(content=fake.responses.pop(0))
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    chat = SimpleNamespace(completions=SimpleNamespace(create=complete))
+    monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=chat))
+    monkeypatch.setattr(server, 'EdgeVoice', lambda voice: SimpleNamespace(synthesize=lambda text: b'mp3'))
+    monkeypatch.setattr(server.uvicorn, 'run', lambda app, **kwargs: apps.append(app))
+    server.serve(PracticeConfig((ROOT,), data_dir=tmp_path, gateway_base_url='https://example.invalid',
+                                gateway_api_key='fake', deepgram_api_key='fake'))
+    with TestClient(apps[0]) as client:
+        yield client, fake, requests
+
+
+def test_web_partner_allows_room_for_reasoning_and_answer(gateway):
+    client, fake, requests = gateway
+    opened = start(client, fake).json()
+    path = '/api/discussions/' + opened['id']
+    client.post(path + '/turn', json={'text': 'Green leaves.'})
+    fake.responses.append('Why green?')
+    assert client.post(path + '/reply').json()['entries'][-1]['text'] == 'Why green?'
+    assert [r['max_tokens'] for r in requests] == [2000, 2000]
 
 
 def test_daily_history_voice_failure_and_translation(web):

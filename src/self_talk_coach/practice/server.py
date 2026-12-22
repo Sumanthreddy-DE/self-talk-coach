@@ -342,7 +342,7 @@ def serve(config: PracticeConfig) -> None:
     voices = {"de": EdgeVoice(config.tts_voice_de), "en": EdgeVoice(config.tts_voice_en)}
     gateway = config.gateway_base_url, config.gateway_api_key
     deps = WebDeps(
-        chat=OpenAIChatClient(*gateway),
+        chat=OpenAIChatClient(*gateway, max_tokens=2000),
         report_chat=OpenAIChatClient(*gateway, max_tokens=2000, temperature=0.2),
         transcribe=lambda data, mime, lang: stt.transcribe(data, content_type=mime, language=lang).text,
         synthesize=lambda text, lang: voices[lang].synthesize(text),
