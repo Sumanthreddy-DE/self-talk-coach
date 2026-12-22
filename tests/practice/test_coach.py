@@ -61,6 +61,14 @@ def test_opening_requires_a_named_topic_in_both_languages(language, requirement)
     assert json.loads(data['content'])['topic'] == 'Seeds'
 
 
+def test_instruction_is_repeated_at_top_of_user_message_for_gateway_ignoring_system():
+    chat = Chat('What should I explain about Seeds?')
+    coach.discussion_opening(chat, **TOPIC)
+    system, user = chat.calls[0][1]
+    assert user['content'].startswith(f"Task: {system['content']}\n\nData (JSON):\n")
+    assert user['content'].endswith(json.dumps({'topic': 'Seeds', 'reference': 'Sunflower harvest', 'turns': []}))
+
+
 @pytest.mark.parametrize('raw', ['{"covered":[', '{"covered":"private"}'])
 def test_invalid_json_or_schema_names_the_cause_without_quoting_model_output(raw):
     with pytest.raises(coach.CoachUnavailable) as caught:
