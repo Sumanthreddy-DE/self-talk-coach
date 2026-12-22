@@ -46,7 +46,7 @@ class Fake:
         return self.transcript
 
     def synthesize(self, text, language):
-        if self.fail_synthesize or text == 'silent':
+        if self.fail_synthesize:
             raise OSError('private')
         return language.encode()
 
@@ -81,17 +81,21 @@ def gateway(tmp_path, monkeypatch):
 
     chat = SimpleNamespace(completions=SimpleNamespace(create=complete))
     monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=chat))
-    async def collect(text, rate):
-        if text == 'Why so slow?':
-            try:
-                await asyncio.sleep(1)
-            finally:
-                fake.release.set()
-        return b'mp3'
 
-    monkeypatch.setattr(server, 'EdgeVoice', lambda voice: SimpleNamespace(
-        synthesize=lambda text: asyncio.run(collect(text, '+0%')),
-    ))
+    def communicate(text, voice, rate):
+        async def stream():
+            if text == 'Why so slow?':
+                try:
+                    await asyncio.sleep(1)
+                except asyncio.CancelledError:
+                    fake.release.set()
+                    raise
+            yield {'type': 'audio', 'data': b'mp3'}
+
+        return SimpleNamespace(stream=stream)
+
+    voice_class = server.EdgeVoice
+    monkeypatch.setattr(server, 'EdgeVoice', lambda name: voice_class(name, communicate=communicate))
     monkeypatch.setattr(server.uvicorn, 'run', lambda app, **kwargs: apps.append(app))
     server.serve(PracticeConfig((ROOT,), data_dir=tmp_path, gateway_base_url='https://example.invalid',
                                 gateway_api_key='fake', deepgram_api_key='fake'))
@@ -102,6 +106,7 @@ def gateway(tmp_path, monkeypatch):
 def test_web_partner_allows_room_for_reasoning_and_answer(gateway):
     client, fake, requests = gateway
     opened = start(client, fake).json()
+    assert client.get(opened['entries'][0]['audio']).content == b'mp3'
     path = '/api/discussions/' + opened['id']
     client.post(path + '/turn', json={'text': 'Green leaves.'})
     fake.responses.append('Why green?')
@@ -120,6 +125,7 @@ def test_slow_tts_is_bounded_and_keeps_partner_entry(gateway, monkeypatch):
     entries = response.json()['entries']
     assert [entry['role'] for entry in entries] == ['notice', 'partner']
     assert 'TimeoutError' in entries[0]['text'] and entries[1]['audio'] is None
+    assert fake.release.is_set(), 'the deadline should cancel the stream before returning'
 
 
 def test_start_tts_failure_returns_saved_partner_entry_and_notice(web):
@@ -214,7 +220,8 @@ def test_session_errors_are_notices_and_notes_failure_clears_audio(web, tmp_path
     fake.transcript = ' '
     assert client.post(path + '/turn', **AUDIO).status_code == 422
     assert client.post(path + '/turn', json={'text': 'Sprouts.'}).status_code == 200
-    fake.responses = [ValueError('private'), 'silent', OSError('private')]
+    fake.responses = [ValueError('private'), 'Why tired?', OSError('private')]
+    fake.fail_synthesize = True
     replies = client.post(path + '/reply').json()['entries']
     assert [r['role'] for r in replies] == ['notice', 'notice', 'partner']
     assert 'ValueError' in replies[0]['text'] and 'OSError' in replies[1]['text']
@@ -267,7 +274,7 @@ def test_notes_write_error_preserves_transcript(web, monkeypatch):
     client.post(path + '/stop')
     session = client.get(path).json()
     assert session['status'] == 'notes_failed' and 'PermissionError' in session['error']
-    assert session['entries'][0]['text'] == 'Explain.' and 'private' not in str(session)
+    assert session['entries'][0]['text'] == 'Explain the garden?' and 'private' not in str(session)
     assert client.get(first['entries'][0]['audio']).status_code == 404
 
 

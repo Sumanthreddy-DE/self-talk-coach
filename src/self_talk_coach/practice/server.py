@@ -1,7 +1,7 @@
 """Single-user practice API. Blocking provider calls run in FastAPI's worker pool."""
 
+import asyncio
 import random
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -96,19 +96,6 @@ def _reason(step: str, exc: Exception) -> str:
     return f"{step} failed ({type(exc).__name__})"
 
 
-def _bounded_synthesize(synthesize: Callable[[], bytes], timeout: float | None = None) -> bytes:
-    timeout = TTS_TIMEOUT_SECONDS if timeout is None else timeout
-    executor = ThreadPoolExecutor(max_workers=1)
-    future = executor.submit(synthesize)
-    try:
-        return future.result(timeout=timeout)
-    except FutureTimeout:
-        future.cancel()
-        raise TimeoutError from None
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
-
-
 class _Practice:
     def __init__(self, config: PracticeConfig, deps: WebDeps) -> None:
         self.config = config
@@ -173,7 +160,7 @@ class _Practice:
             self.append(session, _entry("notice", reply.notice))
         url = None
         try:
-            audio = _bounded_synthesize(lambda: self.deps.synthesize(reply.text, session["language"]))
+            audio = self.deps.synthesize(reply.text, session["language"])
             if not audio:
                 raise ValueError("Empty audio")
         except Exception as exc:
@@ -358,12 +345,19 @@ def serve(config: PracticeConfig) -> None:
         raise ConfigError("Set GATEWAY_BASE_URL, GATEWAY_API_KEY and DEEPGRAM_API_KEY for stc web")
     stt = DeepgramTranscriber(config.deepgram_api_key)
     voices = {"de": EdgeVoice(config.tts_voice_de), "en": EdgeVoice(config.tts_voice_en)}
+
+    def synthesize(text: str, language: str) -> bytes:
+        # EdgeVoice.synthesize owns its event loop. Bound the underlying stream instead
+        # so a timeout cancels collection rather than leaving a worker running.
+        stream = voices[language]._collect(text, "+0%")
+        return asyncio.run(asyncio.wait_for(stream, timeout=TTS_TIMEOUT_SECONDS))
+
     gateway = config.gateway_base_url, config.gateway_api_key
     deps = WebDeps(
         chat=OpenAIChatClient(*gateway, max_tokens=2000),
         report_chat=OpenAIChatClient(*gateway, max_tokens=6000, temperature=0.2),
         transcribe=lambda data, mime, lang: stt.transcribe(data, content_type=mime, language=lang).text,
-        synthesize=lambda text, lang: voices[lang].synthesize(text),
+        synthesize=synthesize,
         today=date.today, now=datetime.now,
     )
     uvicorn.run(create_app(config, deps), host="127.0.0.1", port=config.port, access_log=False)
