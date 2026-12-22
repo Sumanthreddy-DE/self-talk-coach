@@ -1,0 +1,32 @@
+# practice-web report
+Branch: gpt/practice-web   Base: 547e7a7   Head: 7b780fb
+## Result
+DONE -- PASS on all automated checks for the local English/German practice app, with live acceptance pending.
+## Commits
+- eae8677 Local Markdown index, settings and invented fixtures -- verified by `pytest tests/practice` -> 6 passed
+- b63f70e Atomic daily records, discussion files and history -- verified by `pytest tests/practice/test_store.py` -> 3 passed
+- 3d9fd7c Coach prompts, quote checks and fallback notices -- verified by `pytest tests/practice/test_coach.py` -> 5 passed
+- bfd7f6e Per-request STT language and media type -- verified by `pytest -k stt` -> 2 passed
+- d441df5 Loopback API, CLI and background notes -- verified by `pytest tests/practice/test_server.py` -> 6 passed
+- 7b780fb Packaged browser page, voice controls and setup docs -- verified by `pytest tests/practice` -> 22 passed
+## Checks
+- c1: PASS -- OK (corpus)
+- c2: PASS -- OK (store)
+- c3: PASS -- OK (coach); removing the learner-only filter failed the quote test (1 dropped vs 2); restored, 5 passed.
+- c4: PASS -- OK (server); also tested simultaneous notes and a new session, notes write failure and audio eviction.
+- c5: PASS -- OK (stt)
+- c6: PASS -- OK 3450 note lines checked against the implementation diff
+- c7: PASS -- 264 passed in 20.29s
+- c8: PASS -- All checks passed!
+- c9: PASS -- lint-arch: PASS — all checks clean
+- Offline UI: PASS -- `node /tmp/opencode-practice-web/ui.cjs` -> OK DOM: topics, daily text/voice, permission & playback notices, chat, stop, polling, history
+## Baseline
+before: 242 passed in 22.60s; lint-arch PASS   after: 264 passed in 20.29s; lint-arch PASS
+## Deviations
+- Followed Produces for question marks and discussion URLs; retained raw titles for distinct variants, joining exact repeat headings under their shared ID. Require unique root names to avoid ID collisions.
+- Same-second IDs gain a suffix to avoid overwrites. Audio cache is RAM-only to avoid crash leftovers; restarts lose playback.
+- Added optional report client for the 2000-token budget, daily translation and stale-day guard, and dated history detail for reopening attempts.
+## Questions
+- none
+## Not verified
+- c10 MANUAL: live VPS text/voice, four-turn discussions in both languages and screenshot review belong to the coordinator. Only simulated media and providers were used; review was inline.
