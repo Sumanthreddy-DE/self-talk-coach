@@ -135,6 +135,22 @@ def test_start_tts_failure_returns_saved_partner_entry_and_notice(web):
     assert entries[1]['audio'] is None
 
 
+def test_start_tts_failure_persists_notice_and_partner_entry(tmp_path):
+    fake = Fake()
+    fake.fail_synthesize = True
+    deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
+    config = PracticeConfig((ROOT,), data_dir=tmp_path)
+    with TestClient(server.create_app(config, deps)) as client:
+        topic = client.get('/api/topics').json()['topics'][0]['id']
+        fake.responses = ['What grows?']
+        response = client.post('/api/discussions', json={'topic_id': topic, 'language': 'en'})
+        assert response.status_code == 200
+        session_files = list(tmp_path.rglob('session.json'))
+        assert len(session_files) == 1
+        saved = json.loads(session_files[0].read_text())
+        assert [entry['role'] for entry in saved['entries']] == ['notice', 'partner']
+
+
 def test_reports_have_room_for_german_notes_and_do_not_retry_identical_model(gateway):
     client, fake, requests = gateway
     opened = start(client, fake).json()
