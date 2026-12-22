@@ -101,6 +101,7 @@ class _Practice:
         self.corpus = load_corpus(config.roots, config.skip)
         self.store = PracticeStore(config.data_dir)
         self.models = tuple(dict.fromkeys((config.partner_model, config.fallback_model)))
+        self.report_models = tuple(dict.fromkeys((config.report_model, config.fallback_model)))
         self.report = deps.report_chat or deps.chat
         self.audio: dict[str, dict[int, bytes]] = {}
         self.lock = Lock()
@@ -127,7 +128,7 @@ class _Practice:
         kind, text = _input(upload, self.deps, language)
         attempt = {"time": self.deps.now().isoformat(), "language": language, "input": kind, "answer": text}
         try:
-            result = coach.improve_answer(self.report, models=[self.config.report_model],
+            result = coach.improve_answer(self.report, models=self.report_models,
                                           question=question["text"], answer=text, language=language)
             attempt.update(asdict(result))
         except coach.CoachUnavailable as exc:
@@ -228,8 +229,10 @@ class _Practice:
     def write_notes(self, session: dict) -> None:
         sid = session["id"]
         try:
-            result = coach.discussion_notes(self.report, models=[self.config.report_model],
-                                             **self._context(session))
+            result = coach.discussion_notes(self.report, models=self.report_models,
+                                            **self._context(session))
+            if result.notice:
+                self.append(session, _entry("notice", result.notice))
             atomic_write_text(self.store.notes_path(sid), result.markdown)
         except Exception as exc:
             self._failed(session, _reason("Notes", exc))
@@ -343,7 +346,7 @@ def serve(config: PracticeConfig) -> None:
     gateway = config.gateway_base_url, config.gateway_api_key
     deps = WebDeps(
         chat=OpenAIChatClient(*gateway, max_tokens=2000),
-        report_chat=OpenAIChatClient(*gateway, max_tokens=2000, temperature=0.2),
+        report_chat=OpenAIChatClient(*gateway, max_tokens=6000, temperature=0.2),
         transcribe=lambda data, mime, lang: stt.transcribe(data, content_type=mime, language=lang).text,
         synthesize=lambda text, lang: voices[lang].synthesize(text),
         today=date.today, now=datetime.now,

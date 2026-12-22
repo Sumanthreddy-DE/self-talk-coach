@@ -97,6 +97,37 @@ def test_web_partner_allows_room_for_reasoning_and_answer(gateway):
     assert [r['max_tokens'] for r in requests] == [2000, 2000]
 
 
+def test_reports_have_room_for_german_notes_and_do_not_retry_identical_model(gateway):
+    client, fake, requests = gateway
+    opened = start(client, fake).json()
+    path = '/api/discussions/' + opened['id']
+    client.post(path + '/turn', json={'text': 'Die Blätter sind grün.'})
+    fake.responses = ['{"improved":', '{"covered":[']
+    saved = client.post('/api/daily/answer?language=de', json={'text': 'Grün.'}).json()
+    assert saved['improved'] is None and saved['notice']
+    client.post(path + '/stop')
+    assert client.get(path).json()['status'] == 'notes_failed'
+    assert [r['max_tokens'] for r in requests[1:]] == [6000, 6000]
+
+
+def test_distinct_report_fallback_saves_daily_and_notes_with_notices(tmp_path):
+    fake = Fake()
+    deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
+    config = PracticeConfig((ROOT,), data_dir=tmp_path, report_model='report', fallback_model='backup')
+    with TestClient(server.create_app(config, deps)) as client:
+        opened = start(client, fake).json()
+        path = '/api/discussions/' + opened['id']
+        client.post(path + '/turn', json={'text': 'Grün.'})
+        fake.responses = [TimeoutError(), '{"improved":"Grün.","changes":[]}', OSError(), NOTES]
+        saved = client.post('/api/daily/answer?language=de', json={'text': 'Grün.'}).json()
+        assert saved['model'] == 'backup' and 'report failed (TimeoutError)' in saved['notice']
+        client.post(path + '/stop')
+        session = client.get(path).json()
+        assert session['status'] == 'done' and session['model'] == 'backup'
+        assert session['entries'][-1]['role'] == 'notice'
+        assert 'report failed (OSError)' in session['entries'][-1]['text']
+
+
 def test_daily_history_voice_failure_and_translation(web):
     client, fake = web
     topics = client.get('/api/topics?reload=1').json()

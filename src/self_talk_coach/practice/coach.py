@@ -42,6 +42,7 @@ class Notes:
     markdown: str
     dropped: int
     model: str
+    notice: str | None = None
 
 
 class _Rewrite(BaseModel):
@@ -141,7 +142,7 @@ def discussion_notes(client: ChatClient, *, models: Sequence[str], title: str, b
     learner = [e["text"] for e in entries if e["role"] == "learner"]
     headings = ("Abgedeckt", "Gefehlt", "Fehler", "Besser formulieren") if language == "de" else (
         "Covered", "Missed", "Errors", "Better phrasing")
-    lines = [notice, ""] if notice else []
+    lines = []
     dropped = 0
     for heading, items in zip(headings, (result.covered, result.missed, result.errors, result.phrasing), strict=True):
         lines.append(f"## {heading}")
@@ -154,4 +155,4 @@ def discussion_notes(client: ChatClient, *, models: Sequence[str], title: str, b
             else:
                 dropped += 1
         lines.append("")
-    return Notes("\n".join(lines), dropped, model)
+    return Notes("\n".join(lines), dropped, model, notice)
