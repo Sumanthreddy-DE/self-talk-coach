@@ -14,6 +14,14 @@ class CoachUnavailable(Exception):
     """Contains only model names and failure types, safe for the chat log."""
 
 
+class EmptyReply(ValueError):
+    """The model returned no usable text."""
+
+
+class InvalidReply(ValueError):
+    """The reply was not valid JSON matching the requested schema."""
+
+
 @dataclass(frozen=True)
 class Change:
     you_said: str
@@ -77,8 +85,11 @@ def _ask[T](client: ChatClient, models: Sequence[str], language: str, instructio
             if raw.startswith("```"):
                 raw = raw.removeprefix("```").removeprefix("json").removesuffix("```").strip()
             if not raw:
-                raise ValueError
-            value = parse(raw)
+                raise EmptyReply
+            try:
+                value = parse(raw)
+            except ValueError:
+                raise InvalidReply from None
         except Exception as exc:
             errors.append(f"{model} failed ({type(exc).__name__})")
             continue

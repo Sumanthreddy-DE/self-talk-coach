@@ -45,6 +45,18 @@ def test_unavailable_does_not_leak_exception_details():
     assert 'private' not in str(exc.value) and 'hidden' not in str(exc.value)
 
 
+def test_empty_partner_reply_names_the_cause_in_the_fallback_notice():
+    reply = coach.discussion_opening(Chat('  \n', 'Explain seeds.'), **TOPIC)
+    assert reply.notice == 'one failed (EmptyReply); using two'
+
+
+@pytest.mark.parametrize('raw', ['{"covered":[', '{"covered":"private"}'])
+def test_invalid_json_or_schema_names_the_cause_without_quoting_model_output(raw):
+    with pytest.raises(coach.CoachUnavailable) as caught:
+        coach.discussion_notes(Chat(raw, ' '), **TOPIC, entries=ENTRIES)
+    assert str(caught.value) == 'one failed (InvalidReply); two failed (EmptyReply)'
+
+
 def test_reply_includes_reference_and_learner_but_no_notices():
     chat = Chat(TimeoutError('private'), 'What about finches?')
     reply = coach.discussion_reply(chat, **TOPIC, entries=ENTRIES)
