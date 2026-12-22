@@ -46,7 +46,7 @@ def test_unavailable_does_not_leak_exception_details():
 
 
 def test_empty_partner_reply_names_the_cause_in_the_fallback_notice():
-    reply = coach.discussion_opening(Chat('  \n', 'Explain seeds.'), **TOPIC)
+    reply = coach.discussion_opening(Chat('  \n', 'Explain seeds?'), **TOPIC)
     assert reply.notice == 'one failed (EmptyReply); using two'
 
 
@@ -58,7 +58,8 @@ def test_opening_requires_a_named_topic_in_both_languages(language, requirement)
     coach.discussion_opening(chat, **dict(TOPIC, language=language))
     system, data = chat.calls[0][1]
     assert requirement in system['content'].lower()
-    assert json.loads(data['content'])['topic'] == 'Seeds'
+    payload = data['content'].partition('Data (JSON):\n')[2]
+    assert json.loads(payload)['topic'] == 'Seeds'
 
 
 def test_instruction_is_repeated_at_top_of_user_message_for_gateway_ignoring_system():
@@ -70,26 +71,40 @@ def test_instruction_is_repeated_at_top_of_user_message_for_gateway_ignoring_sys
 
 
 @pytest.mark.parametrize('bad', [
-    '你发来的 JSON 里没有说明需要我做什么',
-    '# Reference notes\n- a long summary',
-    '**Covered:** reference notes',
-    'One sentence.\n1. Another sentence.',
-    'A' * 301,
+    '请说明任务?', 'どの種?', '씨앗?',
+    '#Reference notes?', 'Summary?\n-Point', '*Item?', 'Summary?\n1.Point',
+    'Why **these** seeds?', 'A' * 300 + '?',
 ])
 def test_partner_opening_and_reply_reject_unusable_shapes(bad):
     for call in (coach.discussion_opening, coach.discussion_reply):
         kwargs = dict(TOPIC, entries=ENTRIES) if call is coach.discussion_reply else TOPIC
-        result = call(Chat(bad, 'Can you explain when RAG vs fine-tuning should be chosen for knowledge versus behavior?'), **kwargs)
-        assert result.model == 'two' and 'one failed (InvalidReply)' in result.notice
+        result = call(Chat(bad, 'Why seeds?'), **kwargs)
+        assert result.model == 'two' and result.text == 'Why seeds?'
+        assert result.notice == 'one failed (InvalidReply); using two'
+
+
+@pytest.mark.parametrize('text', ['Hallo', 'Explain your day.', 'Erklär mir bitte RAG.', 'Describe seeds.'])
+def test_only_follow_ups_need_a_question_mark(text):
+    opened = coach.discussion_opening(Chat(text), **TOPIC)
+    assert opened.text == text and opened.notice is None
+    reply = coach.discussion_reply(Chat(text, 'What else?'), **TOPIC, entries=ENTRIES)
+    assert reply.text == 'What else?' and 'InvalidReply' in reply.notice
+
+
+def test_translation_is_not_filtered_as_partner_speech():
+    result = coach.translate_question(Chat('**Blüten**'), models=['one'], question='Flowers?', language='de')
+    assert result.text == '**Blüten**' and result.notice is None
 
 
 @pytest.mark.parametrize('good', [
     'Can you explain when RAG vs fine-tuning should be chosen for knowledge versus behavior?',
     'Können Sie mir bitte den Alltag in Deutschland erklären?',
+    'A' * 299 + '?',
 ])
 def test_partner_question_guard_accepts_real_question_shapes(good):
     result = coach.discussion_opening(Chat(good), **TOPIC)
     assert result.text == good
+    assert coach.discussion_reply(Chat(good), **TOPIC, entries=ENTRIES).text == good
 
 
 @pytest.mark.parametrize('raw', ['{"covered":[', '{"covered":"private"}'])
