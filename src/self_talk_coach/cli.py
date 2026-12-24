@@ -327,6 +327,9 @@ def talk_command(
     mein_tag: Annotated[
         bool, typer.Option("--mein-tag", help="Talk freely about your day; partner only asks follow-ups.")
     ] = False,
+    no_preflight: Annotated[
+        bool, typer.Option("--no-preflight", help="Skip the start check that the partner model answers.")
+    ] = False,
 ) -> None:
     """Start a spoken German conversation with the AI partner."""
     import os
@@ -376,6 +379,13 @@ def talk_command(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
+    client = OpenAIChatClient(cfg.gateway_base_url, cfg.gateway_api_key)
+    if no_preflight:
+        typer.echo("[Hinweis] Start-Check übersprungen (--no-preflight).")
+        primary, fallback = cfg.partner_model, cfg.fallback_model
+    else:
+        primary, fallback = talk_partner_models(client, cfg.partner_model, cfg.fallback_model, typer.echo)
+
     paths = AppPaths.from_data_root(data_root)
     paths.ensure_workspace()
     profile_path = paths.learner_profile_path
@@ -388,9 +398,9 @@ def talk_command(
         label = deck.label
     is_mein_tag = label == MEIN_TAG
     partner = Partner(
-        OpenAIChatClient(cfg.gateway_base_url, cfg.gateway_api_key),
-        cfg.partner_model,
-        cfg.fallback_model,
+        client,
+        primary,
+        fallback,
         build_mein_tag_prompt(profile) if is_mein_tag else build_system_prompt(profile),
         drop_recast=is_mein_tag,
     )
@@ -419,7 +429,7 @@ def talk_command(
             max_record_seconds=MEIN_TAG_MAX_RECORD_SECONDS if is_mein_tag else MAX_RECORD_SECONDS,
             comprehension_every=0 if is_mein_tag else COMPREHENSION_EVERY,
         )
-        cid = ConversationSession(deps, scenario=picker.label, llm_label=cfg.partner_model).run()
+        cid = ConversationSession(deps, scenario=picker.label, llm_label=primary).run()
         turns = list_turns(conn, cid)
         median = median_freeze(turns)
         shown = f"{median:.1f}" if median is not None else "–"
@@ -429,6 +439,90 @@ def talk_command(
             typer.echo(build_report(report_deps(conn, paths, cfg), cid))
         else:
             typer.echo("Kein Bericht: keine Antwort aufgenommen.")
+
+
+PREFLIGHT_TIMEOUT_SECONDS = 15.0  # the Partner's per-turn timeout: a slower model would fail live too
+# Gateway models that returned empty replies on 2026-10-05; probed by default to track them.
+PREFLIGHT_CANDIDATES = ("space-bunny", "glm-5-3")
+PREFLIGHT_CLAUDE_MODELS = ("claude-sonnet-5-5", "claude-haiku-5-5")
+
+
+def gateway_chat_client(base_url: str, api_key: str):
+    from self_talk_coach.conversation.partner import OpenAIChatClient
+
+    return OpenAIChatClient(base_url, api_key)
+
+
+def claude_chat_client(api_key: str):
+    from self_talk_coach.conversation.claude_client import ClaudeChatClient
+
+    return ClaudeChatClient(api_key)
+
+
+def talk_partner_models(client, primary: str, fallback: str, echo) -> tuple[str, str]:
+    """Fail fast: one short partner turn before the session starts, never a silent switch."""
+    from self_talk_coach.conversation.preflight import choose_partner_models, probe
+
+    echo("[Start-Check] KI-Partner …")
+    choice = choose_partner_models(
+        primary, fallback, lambda m: probe(client, m, timeout=PREFLIGHT_TIMEOUT_SECONDS)
+    )
+    if choice.primary is None:
+        echo(f"Error: {choice.notice}. Prüfen mit: stc preflight")
+        raise typer.Exit(code=1)
+    if choice.notice:
+        echo(choice.notice)
+    return choice.primary, choice.fallback
+
+
+@app.command("preflight")
+def preflight_command(
+    model: Annotated[
+        list[str] | None,
+        typer.Option("--model", "-m", help="Gateway model to probe (repeatable). Default: configured + candidates."),
+    ] = None,
+    claude_model: Annotated[
+        list[str] | None,
+        typer.Option("--claude-model", help="Claude API model to probe (repeatable; needs ANTHROPIC_API_KEY)."),
+    ] = None,
+    runs: Annotated[int, typer.Option("--runs", min=1, help="Probes per model.")] = 1,
+    timeout: Annotated[float, typer.Option("--timeout", help="Seconds per probe.")] = PREFLIGHT_TIMEOUT_SECONDS,
+) -> None:
+    """Send one short partner turn to each provider and model; report which reply and how fast."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from self_talk_coach.conversation.config import ConfigError, PreflightConfig
+    from self_talk_coach.conversation.preflight import format_results, probe
+
+    load_dotenv()
+    try:
+        cfg = PreflightConfig.from_env(os.environ)
+    except ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    gateway_models = tuple(dict.fromkeys(model or (*cfg.gateway_models, *PREFLIGHT_CANDIDATES)))
+    gateway = gateway_chat_client(cfg.gateway_base_url, cfg.gateway_api_key)
+    results = [
+        probe(gateway, m, timeout=timeout, provider="gateway") for m in gateway_models for _ in range(runs)
+    ]
+    claude_models = tuple(dict.fromkeys(claude_model or PREFLIGHT_CLAUDE_MODELS))
+    skipped = None
+    if cfg.anthropic_api_key:
+        claude = claude_chat_client(cfg.anthropic_api_key)
+        results += [
+            probe(claude, m, timeout=timeout, provider="claude-api") for m in claude_models for _ in range(runs)
+        ]
+    else:
+        skipped = f"claude-api: übersprungen, ANTHROPIC_API_KEY ist leer in .env ({', '.join(claude_models)})"
+    typer.echo(format_results(results))
+    if skipped:
+        typer.echo(skipped)
+    talk_models = {cfg.partner_model, cfg.fallback_model}
+    if not any(r.ok and r.provider == "gateway" and r.model in talk_models for r in results):
+        typer.echo(f"stc talk würde nicht starten: weder {cfg.partner_model} noch {cfg.fallback_model} antwortet.")
+        raise typer.Exit(code=1)
 
 
 def report_deps(conn, paths: AppPaths, cfg, status=typer.echo):
