@@ -19,19 +19,22 @@ class ClaudeChatClient:
     the Partner handles fallback itself, as with the gateway client.
     """
 
-    def __init__(self, api_key: str | None = None, *, sdk: Any | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, *, max_tokens: int = CLAUDE_MAX_TOKENS, sdk: Any | None = None
+    ) -> None:
         if sdk is None:
             import anthropic
 
             sdk = anthropic.Anthropic(api_key=api_key, max_retries=0)
         self._sdk = sdk
+        self._max_tokens = max_tokens
 
     def complete(self, model: str, messages: list[dict[str, str]], timeout: float) -> str:
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
         rest = [m for m in messages if m["role"] != "system"]
         resp = self._sdk.messages.create(
             model=model,
-            max_tokens=CLAUDE_MAX_TOKENS,
+            max_tokens=self._max_tokens,
             system=system,
             messages=rest,
             output_config={"effort": CLAUDE_EFFORT},

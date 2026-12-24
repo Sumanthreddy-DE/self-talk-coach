@@ -347,7 +347,6 @@ def talk_command(
     from self_talk_coach.conversation.config import ConfigError, TalkConfig
     from self_talk_coach.conversation.mein_tag import MEIN_TAG_MAX_RECORD_SECONDS, MeinTagDeck
     from self_talk_coach.conversation.partner import (
-        OpenAIChatClient,
         Partner,
         build_mein_tag_prompt,
         build_system_prompt,
@@ -379,7 +378,7 @@ def talk_command(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
-    client = OpenAIChatClient(cfg.gateway_base_url, cfg.gateway_api_key)
+    client = talk_chat_client(cfg)
     if no_preflight:
         typer.echo("[Hinweis] Start-Check übersprungen (--no-preflight).")
         primary, fallback = cfg.partner_model, cfg.fallback_model
@@ -444,19 +443,25 @@ def talk_command(
 PREFLIGHT_TIMEOUT_SECONDS = 15.0  # the Partner's per-turn timeout: a slower model would fail live too
 # Gateway models that returned empty replies on 2026-10-05; probed by default to track them.
 PREFLIGHT_CANDIDATES = ("space-bunny", "glm-5-3")
-PREFLIGHT_CLAUDE_MODELS = ("claude-sonnet-5-5", "claude-haiku-5-5")
 
 
-def gateway_chat_client(base_url: str, api_key: str):
+def gateway_chat_client(base_url: str, api_key: str, **kwargs):
     from self_talk_coach.conversation.partner import OpenAIChatClient
 
-    return OpenAIChatClient(base_url, api_key)
+    return OpenAIChatClient(base_url, api_key, **kwargs)
 
 
-def claude_chat_client(api_key: str):
+def claude_chat_client(api_key: str, **kwargs):
     from self_talk_coach.conversation.claude_client import ClaudeChatClient
 
-    return ClaudeChatClient(api_key)
+    return ClaudeChatClient(api_key, **kwargs)
+
+
+def talk_chat_client(cfg, **kwargs):
+    """The partner/report client for STC_LLM_PROVIDER. Claude takes no temperature (Sonnet 5.5 rejects it)."""
+    if cfg.llm_provider == "claude":
+        return claude_chat_client(cfg.anthropic_api_key, **{k: v for k, v in kwargs.items() if k != "temperature"})
+    return gateway_chat_client(cfg.gateway_base_url, cfg.gateway_api_key, **kwargs)
 
 
 def talk_partner_models(client, primary: str, fallback: str, echo) -> tuple[str, str]:
@@ -507,7 +512,7 @@ def preflight_command(
     results = [
         probe(gateway, m, timeout=timeout, provider="gateway") for m in gateway_models for _ in range(runs)
     ]
-    claude_models = tuple(dict.fromkeys(claude_model or PREFLIGHT_CLAUDE_MODELS))
+    claude_models = tuple(dict.fromkeys(claude_model or cfg.claude_models))
     skipped = None
     if cfg.anthropic_api_key:
         claude = claude_chat_client(cfg.anthropic_api_key)
@@ -520,13 +525,13 @@ def preflight_command(
     if skipped:
         typer.echo(skipped)
     talk_models = {cfg.partner_model, cfg.fallback_model}
-    if not any(r.ok and r.provider == "gateway" and r.model in talk_models for r in results):
+    talk_provider = "claude-api" if cfg.llm_provider == "claude" else "gateway"
+    if not any(r.ok and r.provider == talk_provider and r.model in talk_models for r in results):
         typer.echo(f"stc talk würde nicht starten: weder {cfg.partner_model} noch {cfg.fallback_model} antwortet.")
         raise typer.Exit(code=1)
 
 
 def report_deps(conn, paths: AppPaths, cfg, status=typer.echo):
-    from self_talk_coach.conversation.partner import OpenAIChatClient
     from self_talk_coach.conversation.question_bank import load_banks
     from self_talk_coach.conversation.report import ReportDeps
     from self_talk_coach.mine import load_baseline, spacy_lemmatizer
@@ -539,8 +544,7 @@ def report_deps(conn, paths: AppPaths, cfg, status=typer.echo):
     return ReportDeps(
         conn=conn,
         paths=paths,
-        client=OpenAIChatClient(cfg.gateway_base_url, cfg.gateway_api_key,
-                                max_tokens=REPORT_MAX_TOKENS, temperature=0.2),
+        client=talk_chat_client(cfg, max_tokens=REPORT_MAX_TOKENS, temperature=0.2),
         model=cfg.report_model,
         lemmatizer=spacy_lemmatizer,
         baseline=load_baseline(),
