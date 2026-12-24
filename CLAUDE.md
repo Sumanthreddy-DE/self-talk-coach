@@ -1,36 +1,37 @@
 # self-talk-coach
 
-[One sentence: what this system does.]
+Spoken German practice for one learner (B1): a voice conversation partner (`stc talk`), browser
+practice (`stc web`), and a local library that transcribes and analyses their self-talk videos.
+Public repo (MIT): no personal data, recordings or question banks in commits; `data/` stays local.
 
 ## Navigation
 
 | Resource | Purpose |
 |---|---|
-| `ARCHITECTURE.md` | Domain model, layers, dependency rules |
-| `docs/design-docs/core-beliefs.md` | Non-negotiable operating principles |
-| `docs/design-docs/index.md` | All design docs + verification status |
-| `docs/exec-plans/active/` | In-progress execution plans |
-| `docs/exec-plans/completed/` | Finished plans (historical record) |
-| `docs/references/` | External API docs, vendor llms.txt |
+| `README.md` | Commands, environment variables, question-bank format |
+| `ARCHITECTURE.md` | Package map, where prompts and models live, dependency rules |
+| `CONTEXT.md` | Domain words (recast, help ladder, comprehension check) |
+| `docs/adr/` | Design decisions |
+| `docs/design-docs/core-beliefs.md` | Operating principles, definition of done |
+| `docs/practice-web-runbook.md` | Start, check and stop `stc web` on the VPS |
+| `docs/exec-plans/active/`, `completed/` | Plans |
 
 ## Stack
 
-- **Language**: 
-- **Framework**: 
-- **Database**: 
-- **Package manager**: 
+Python 3.12, setuptools, Typer CLI, FastAPI (`stc web`), SQLite, pydantic. Speech: Deepgram and
+faster-whisper in, edge-tts out. LLM calls go through one OpenAI-compatible gateway.
 
-## Dev commands
+## Dev commands (VPS)
 
 ```bash
-# Dev:    
-# Test:   
-# Lint:   
-# Build:  
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check .
+bash scripts/lint-arch.sh      # before committing
 ```
 
-## Rules (project overrides)
+## Rules
 
-- **exec-plans**: Plans save to `docs/exec-plans/active/YYYY-MM-DD-<slug>.md`. This overrides the write-plan skill default (`docs/superpowers/plans/`). Move to `docs/exec-plans/completed/` when task is done.
-- **lint**: Before committing, run `bash scripts/lint-arch.sh`. Do not suppress violations without an inline comment explaining why.
-- **design-docs/index.md**: Add a row whenever a new design doc is created. Keep Status column current (✓ current / ⚠ needs review / ✗ outdated).
+- A prompt rule that a model kept breaking gets a guard in code, with the count in its docstring
+  (see `conversation/partner.py`). Keep both when you edit a prompt.
+- Every quoted learner sentence is checked against the transcript before it is shown (ADR 0006).
+- Plans go to `docs/exec-plans/active/YYYY-MM-DD-<slug>.md`, then to `completed/`.

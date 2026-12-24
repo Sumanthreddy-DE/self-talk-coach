@@ -2,37 +2,36 @@
 
 ## Domain
 
-[What this system does in 2-3 sentences. Business context, not tech.]
+A learner speaks German with an AI partner and gets a report on their own mistakes. A second path
+turns self-talk videos into transcripts, findings and Anki cards. Everything is stored locally.
 
-## Layer model
+## Package map (`src/self_talk_coach/`)
 
-Dependency direction flows top → bottom. Upper layers import lower; never reverse.
+| Package | Owns |
+|---|---|
+| `cli.py` | Typer entry point; the only place that wires the parts together |
+| `conversation/` | `stc talk`: session loop, partner, speech in and out, help ladder, question banks, report |
+| `practice/` | `stc web`: FastAPI server, static page, coaching prompts |
+| `ingest.py`, `transcribe.py`, `analyze.py`, `transcript_export.py` | Self-talk library |
+| `mine.py`, `anki.py`, `enrich.py` | New words and Anki export (`enrich.py` is a stub) |
+| `domain.py`, `db.py`, `paths.py` | Enums, SQLite schema and queries, the `data/` layout |
 
-```
-[Domain]
-├── types/     — pure types, no logic, no imports from sibling layers
-├── config/    — constants, env. Imports: types/
-├── repo/      — data access. Imports: types/, config/
-├── service/   — business logic. Imports: types/, config/, repo/
-├── api/       — HTTP handlers. Imports: service/
-└── ui/        — frontend. Imports: types/, api/ (via generated client)
-```
+`practice/` may import from `conversation/`, never the other way round. `domain.py` and `paths.py`
+import nothing above them.
 
-Cross-cutting (auth, logging, telemetry) → inject via provider/DI, not direct import.
+## Prompts and models
 
-## Package map
-
-```
-src/
-├── [domain]/   — [what it owns]
-└── shared/     — types and utils shared across domains
-```
+| Prompt | File | Model setting |
+|---|---|---|
+| Partner, Mein Tag, interview role | `conversation/partner.py` | `STC_PARTNER_MODEL`, then `STC_FALLBACK_MODEL` |
+| Session report | `conversation/report_llm.py` | `STC_REPORT_MODEL` |
+| Self-talk analysis | `analyze.py` | `STC_REPORT_MODEL` |
+| Browser answers and discussions | `practice/coach.py` | partner or report model, then the fallback |
 
 ## Enforced invariants
 
-- No circular imports (enforced by: _add linter_)
-- Layer boundaries respected (enforced by: _add linter_)
-- Max file size: 800 lines
+- No circular imports; the import direction above (not checked by a linter)
+- Max file size: 800 lines (`scripts/lint-arch.sh`)
 - No magic strings for domain values (enums/const maps only)
 
 ## Decision log
