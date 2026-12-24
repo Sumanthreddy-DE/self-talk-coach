@@ -47,6 +47,8 @@ role-plays a situation that invites the phrase instead of asking it as a questio
 `## Interview: Core`) turn the partner into an HR interviewer. It says "Sie" in every
 question, correction and hint, asks the questions in the order of your bank, and lets an
 answer run up to 120 s instead of 60 s.
+For daily practice with one real application per day, see
+[`docs/interview-tag-runbook.md`](docs/interview-tag-runbook.md).
 
 **Comprehension check.** Every 4th partner turn asks no question. The partner tells you
 something with two concrete details (team size, a city, a number) and asks you to retell

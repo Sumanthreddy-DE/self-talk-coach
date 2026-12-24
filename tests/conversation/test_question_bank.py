@@ -284,3 +284,41 @@ def test_interview_sections_are_asked_in_bank_order() -> None:
     assert [deck.next().text for _ in range(5)] == ["Q1", "Q2", "Q3", "Q4", "Q1"]
     mixed = ScenarioDeck(seeds, None, random.Random(0))
     assert {mixed.next().text for _ in range(6)} == {"Q1", "Q2", "Q3", "Q4", "D1", "D2"}
+
+
+def test_interview_tag_bank_one_group_per_application(tmp_path: Path) -> None:
+    """Interview-Tag (docs/interview-tag-runbook.md): one questionnaire group per application and day.
+
+    Synthetic companies. Checks the open question of 2026-10-29: many interview sections in one
+    file each get a menu entry, run in bank order, and carry the frame as model answer for the report.
+    """
+    from self_talk_coach.conversation.question_bank import ScenarioDeck
+
+    bank = tmp_path / "interview-tag.md"
+    bank.write_text(
+        "# 1. Alpha GmbH (Tag 1)\n"
+        "## 1.1 Warum möchten Sie bei Alpha arbeiten?\n"
+        "Rahmen: Situation → Aufgabe → Vorgehen → Ergebnis\n"
+        "**Redemittel:** Mich reizt besonders …\n\n"
+        "## 1.2 Erklären Sie Ihr Projekt.\n"
+        "Rahmen: Ziel → Methode → Ergebnis\n\n"
+        "---\n"
+        "# 2. Beta AG (Tag 2)\n"
+        "## 2.1 Was wissen Sie über Beta?\n"
+        "Rahmen: Produkt → Markt → meine Rolle\n",
+        encoding="utf-8",
+    )
+    seeds = load_banks([bank])
+    assert [(s.section, s.text) for s in seeds] == [
+        ("Interview: Alpha GmbH (Tag 1)", "Warum möchten Sie bei Alpha arbeiten?"),
+        ("Interview: Alpha GmbH (Tag 1)", "Erklären Sie Ihr Projekt."),
+        ("Interview: Beta AG (Tag 2)", "Was wissen Sie über Beta?"),
+    ]
+    assert seeds[0].model_answer.startswith("Rahmen: Situation")
+    assert "Redemittel" in seeds[0].model_answer
+    assert seeds[1].model_answer == "Rahmen: Ziel → Methode → Ergebnis"  # stops at the --- day separator
+    deck = ScenarioDeck(seeds, "Alpha", random.Random(0))
+    assert deck.label == "Interview: Alpha GmbH (Tag 1)"
+    assert [deck.next().text for _ in range(3)] == [
+        "Warum möchten Sie bei Alpha arbeiten?", "Erklären Sie Ihr Projekt.", "Warum möchten Sie bei Alpha arbeiten?"]
+    assert deck.options()[1:] == ["Interview: Alpha GmbH (Tag 1)", "Interview: Beta AG (Tag 2)"]
