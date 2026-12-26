@@ -1,10 +1,7 @@
 import json
-from types import SimpleNamespace
 
 import pytest
 
-from self_talk_coach.conversation.claude_client import ClaudeChatClient
-from self_talk_coach.conversation.partner import PartnerFormatError
 from self_talk_coach.conversation.preflight import (
     PROBE_MESSAGES,
     ProbeResult,
@@ -131,39 +128,3 @@ def test_choose_same_model_probed_once() -> None:
     assert calls == ["p"]
     assert choice.primary is None
 
-
-class FakeMessages:
-    def __init__(self, response) -> None:
-        self.response = response
-        self.kwargs: dict = {}
-
-    def create(self, **kwargs):
-        self.kwargs = kwargs
-        return self.response
-
-
-def _sdk(response):
-    messages = FakeMessages(response)
-    return SimpleNamespace(messages=messages), messages
-
-
-def test_claude_client_moves_system_prompt_and_joins_text() -> None:
-    response = SimpleNamespace(
-        stop_reason="end_turn",
-        content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=GOOD)],
-    )
-    sdk, messages = _sdk(response)
-    client = ClaudeChatClient(sdk=sdk)
-    raw = client.complete("claude-sonnet-5-5", PROBE_MESSAGES, 9.0)
-    assert raw == GOOD
-    assert messages.kwargs["system"] == PROBE_MESSAGES[0]["content"]
-    assert all(m["role"] != "system" for m in messages.kwargs["messages"])
-    assert messages.kwargs["timeout"] == 9.0
-    assert messages.kwargs["model"] == "claude-sonnet-5-5"
-    assert "temperature" not in messages.kwargs  # Sonnet 5.5 rejects non-default sampling
-
-
-def test_claude_client_refusal_raises() -> None:
-    sdk, _ = _sdk(SimpleNamespace(stop_reason="refusal", content=[]))
-    with pytest.raises(PartnerFormatError):
-        ClaudeChatClient(sdk=sdk).complete("claude-sonnet-5-5", PROBE_MESSAGES, 9.0)

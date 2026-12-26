@@ -91,14 +91,13 @@ class AnalyzeConfig:
 
 @dataclass(frozen=True)
 class PreflightConfig:
-    """Settings for `stc preflight`: the gateway, its configured models, and an optional Claude API key."""
+    """Settings for `stc preflight`: the gateway and its configured models."""
 
     gateway_base_url: str
     gateway_api_key: str
     partner_model: str
     fallback_model: str
     report_model: str
-    anthropic_api_key: str  # "" → the Claude API probe is skipped with a visible line
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> PreflightConfig:
@@ -111,7 +110,6 @@ class PreflightConfig:
             partner_model=env.get("STC_PARTNER_MODEL", DEFAULT_PARTNER_MODEL),
             fallback_model=env.get("STC_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
             report_model=env.get("STC_REPORT_MODEL", DEFAULT_REPORT_MODEL),
-            anthropic_api_key=env.get("ANTHROPIC_API_KEY", "").strip(),
         )
 
     @property

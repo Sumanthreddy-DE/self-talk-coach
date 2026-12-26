@@ -72,16 +72,14 @@ def test_analyze_config_names_missing_keys() -> None:
         AnalyzeConfig.from_env({"GATEWAY_BASE_URL": "u", "DEEPGRAM_API_KEY": "dg"})
 
 
-def test_preflight_config_models_and_optional_claude_key() -> None:
+def test_preflight_config_models() -> None:
     from self_talk_coach.conversation.config import PreflightConfig
 
     cfg = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g"})
     assert cfg.gateway_models == ("deepseek-v4-pro", "claude-sonnet-5")  # partner, fallback, report deduplicated
-    assert cfg.anthropic_api_key == ""
     cfg = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g", "STC_PARTNER_MODEL": "p",
-                                    "STC_FALLBACK_MODEL": "f", "STC_REPORT_MODEL": "r", "ANTHROPIC_API_KEY": " k "})
+                                    "STC_FALLBACK_MODEL": "f", "STC_REPORT_MODEL": "r"})
     assert cfg.gateway_models == ("p", "f", "r")
-    assert cfg.anthropic_api_key == "k"
 
 
 def test_preflight_config_names_missing_gateway() -> None:

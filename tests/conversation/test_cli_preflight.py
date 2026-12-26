@@ -52,7 +52,6 @@ def gateway_env(monkeypatch):
     monkeypatch.setenv("STC_PARTNER_MODEL", "p")
     monkeypatch.setenv("STC_FALLBACK_MODEL", "f")
     monkeypatch.setenv("STC_REPORT_MODEL", "f")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
 
 
 def test_preflight_command_probes_configured_and_candidate_models(gateway_env, monkeypatch) -> None:
@@ -63,18 +62,25 @@ def test_preflight_command_probes_configured_and_candidate_models(gateway_env, m
     assert client.calls[:2] == ["p", "f"]
     assert "space-bunny" in client.calls and "glm-5-3" in client.calls
     assert "empty" in result.output  # the candidates answered "" in this fake
-    assert "ANTHROPIC_API_KEY" in result.output  # Claude API skipped visibly, never silently
 
 
-def test_preflight_command_runs_claude_api_with_key(gateway_env, monkeypatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    claude = FakeClient({"claude-sonnet-5-5": GOOD})
-    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key: FakeClient({}))
-    monkeypatch.setattr(cli, "claude_chat_client", lambda key: claude)
-    result = CliRunner().invoke(app, ["preflight", "-m", "p", "--claude-model", "claude-sonnet-5-5", "--runs", "2"])
-    assert claude.calls == ["claude-sonnet-5-5", "claude-sonnet-5-5"]
-    assert "claude-api" in result.output
-    assert result.exit_code == 1  # the configured partner model p did not answer
+def test_preflight_command_fails_when_talk_models_do_not_answer(gateway_env, monkeypatch) -> None:
+    client = FakeClient({"p": RuntimeError("429"), "f": ""})
+    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key: client)
+    result = CliRunner().invoke(app, ["preflight", "-m", "p", "-m", "f", "--runs", "2"])
+    assert client.calls == ["p", "p", "f", "f"]
+    assert result.exit_code == 1
+    assert "stc talk würde nicht starten" in result.output
+
+
+def test_preflight_command_other_models_give_no_false_alarm(gateway_env, monkeypatch) -> None:
+    """Review 2026-12-26: `-m X` alone ended with "würde nicht starten" and exit 1."""
+    client = FakeClient({"glm-5-3": GOOD})
+    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key: client)
+    result = CliRunner().invoke(app, ["preflight", "-m", "glm-5-3"])
+    assert result.exit_code == 0, result.output
+    assert "nicht geprüft" in result.output
+    assert "würde nicht starten" not in result.output
 
 
 def test_preflight_command_needs_gateway(monkeypatch) -> None:

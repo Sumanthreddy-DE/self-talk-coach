@@ -210,6 +210,13 @@ Or double-click `scripts\talk.bat`: it opens in the repo root and starts `stc ta
 the scenario menu (type a number or `m`, then Enter). `scripts\mein-tag.bat` starts Mein Tag
 directly. For a desktop icon, right-click it → *Send to* → *Desktop (create shortcut)*.
 
+**Start check.** Before the first turn, `stc talk` sends one short partner turn to the
+partner model. If that model fails, a `[Hinweis]` line says so and the fallback model takes
+over for the whole session; if both fail, `stc talk` stops with the reasons before you start
+talking. `--no-preflight` skips the check (and says so). To see which gateway models answer
+right now, and how fast, run `stc preflight` (`--runs 3` for three probes per model,
+`-m <model>` for one model).
+
 The new-word list needs the spaCy German model once:
 `.venv\Scripts\python -m spacy download de_core_news_lg`. Without it the report skips
 that section and says why.

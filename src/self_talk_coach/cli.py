@@ -444,19 +444,12 @@ def talk_command(
 PREFLIGHT_TIMEOUT_SECONDS = 15.0  # the Partner's per-turn timeout: a slower model would fail live too
 # Gateway models that returned empty replies on 2026-10-05; probed by default to track them.
 PREFLIGHT_CANDIDATES = ("space-bunny", "glm-5-3")
-PREFLIGHT_CLAUDE_MODELS = ("claude-sonnet-5-5", "claude-haiku-5-5")
 
 
 def gateway_chat_client(base_url: str, api_key: str):
     from self_talk_coach.conversation.partner import OpenAIChatClient
 
     return OpenAIChatClient(base_url, api_key)
-
-
-def claude_chat_client(api_key: str):
-    from self_talk_coach.conversation.claude_client import ClaudeChatClient
-
-    return ClaudeChatClient(api_key)
 
 
 def talk_partner_models(client, primary: str, fallback: str, echo) -> tuple[str, str]:
@@ -481,14 +474,10 @@ def preflight_command(
         list[str] | None,
         typer.Option("--model", "-m", help="Gateway model to probe (repeatable). Default: configured + candidates."),
     ] = None,
-    claude_model: Annotated[
-        list[str] | None,
-        typer.Option("--claude-model", help="Claude API model to probe (repeatable; needs ANTHROPIC_API_KEY)."),
-    ] = None,
     runs: Annotated[int, typer.Option("--runs", min=1, help="Probes per model.")] = 1,
     timeout: Annotated[float, typer.Option("--timeout", help="Seconds per probe.")] = PREFLIGHT_TIMEOUT_SECONDS,
 ) -> None:
-    """Send one short partner turn to each provider and model; report which reply and how fast."""
+    """Send one short partner turn to each gateway model; report which reply and how fast."""
     import os
 
     from dotenv import load_dotenv
@@ -507,20 +496,13 @@ def preflight_command(
     results = [
         probe(gateway, m, timeout=timeout, provider="gateway") for m in gateway_models for _ in range(runs)
     ]
-    claude_models = tuple(dict.fromkeys(claude_model or PREFLIGHT_CLAUDE_MODELS))
-    skipped = None
-    if cfg.anthropic_api_key:
-        claude = claude_chat_client(cfg.anthropic_api_key)
-        results += [
-            probe(claude, m, timeout=timeout, provider="claude-api") for m in claude_models for _ in range(runs)
-        ]
-    else:
-        skipped = f"claude-api: übersprungen, ANTHROPIC_API_KEY ist leer in .env ({', '.join(claude_models)})"
     typer.echo(format_results(results))
-    if skipped:
-        typer.echo(skipped)
     talk_models = {cfg.partner_model, cfg.fallback_model}
-    if not any(r.ok and r.provider == "gateway" and r.model in talk_models for r in results):
+    if not talk_models & {r.model for r in results}:
+        # -m named other models: the talk models were not probed, so no verdict on them
+        typer.echo(f"stc talk nicht geprüft: {cfg.partner_model} und {cfg.fallback_model} waren nicht dabei.")
+        return
+    if not any(r.ok and r.model in talk_models for r in results):
         typer.echo(f"stc talk würde nicht starten: weder {cfg.partner_model} noch {cfg.fallback_model} antwortet.")
         raise typer.Exit(code=1)
 
