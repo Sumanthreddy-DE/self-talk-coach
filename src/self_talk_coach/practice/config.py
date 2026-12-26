@@ -3,7 +3,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
 
-from self_talk_coach.conversation.config import ConfigError
+from self_talk_coach.conversation.config import (
+    DEFAULT_FALLBACK_MODEL,
+    DEFAULT_PARTNER_MODEL,
+    DEFAULT_REPORT_MODEL,
+    ConfigError,
+)
 
 DEFAULT_SKIP = (
     "STATE*.md", "README.md", "START-HERE*.md", "DESIGN.md", "**/diary/**",
@@ -24,9 +29,9 @@ class PracticeConfig:
     port: int = 8791
     tts_voice_de: str = "de-DE-SeraphinaMultilingualNeural"
     tts_voice_en: str = "en-US-AvaMultilingualNeural"
-    partner_model: str = "deepseek-v4-pro"
-    fallback_model: str = "claude-sonnet-5"
-    report_model: str = "claude-sonnet-5"
+    partner_model: str = DEFAULT_PARTNER_MODEL
+    fallback_model: str = DEFAULT_FALLBACK_MODEL
+    report_model: str = DEFAULT_REPORT_MODEL
     gateway_base_url: str = ""
     gateway_api_key: str = field(default="", repr=False)
     deepgram_api_key: str = field(default="", repr=False)

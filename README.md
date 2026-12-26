@@ -175,8 +175,8 @@ Fill in `.env`:
 | `STC_TTS_VOICE_EN` | English discussion voice | `en-US-AvaMultilingualNeural` |
 | `STC_WEB_PORT` | Loopback port for `stc web` | `8791` |
 | `STC_QUESTION_BANKS` | `stc talk` (required): `;`-separated absolute paths to your Markdown banks, read in place | none |
-| `STC_PARTNER_MODEL` | Main partner model | `deepseek-v4-pro` |
-| `STC_FALLBACK_MODEL` | Used when the main model fails | `claude-sonnet-5` |
+| `STC_PARTNER_MODEL` | Main partner model | `claude-sonnet-5` |
+| `STC_FALLBACK_MODEL` | Used when the main model fails | `glm-5-3` |
 | `STC_TTS_VOICE` | edge-tts voice | `de-DE-SeraphinaMultilingualNeural` |
 | `STC_LADDER_SECONDS` | Help-ladder timings | `4,8,12` |
 | `STC_MEIN_TAG_LADDER_SECONDS` | Help-ladder timings in Mein Tag | `15,25,35` |

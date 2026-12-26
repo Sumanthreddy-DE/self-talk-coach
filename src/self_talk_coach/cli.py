@@ -442,8 +442,9 @@ def talk_command(
 
 
 PREFLIGHT_TIMEOUT_SECONDS = 15.0  # the Partner's per-turn timeout: a slower model would fail live too
-# Gateway models that returned empty replies on 2026-10-05; probed by default to track them.
-PREFLIGHT_CANDIDATES = ("space-bunny", "glm-5-3")
+# Gateway models outside the talk defaults, probed by default to track them (deepseek-v4-pro: the
+# old partner, failed the JSON turn 2026-12-26; space-bunny dropped, not on the plan since then).
+PREFLIGHT_CANDIDATES = ("deepseek-v4-pro", "gpt-6-3-astra", "glm-5-3")
 
 
 def gateway_chat_client(base_url: str, api_key: str):

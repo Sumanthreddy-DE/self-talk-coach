@@ -97,8 +97,10 @@ def gateway(tmp_path, monkeypatch):
     voice_class = server.EdgeVoice
     monkeypatch.setattr(server, 'EdgeVoice', lambda name: voice_class(name, communicate=communicate))
     monkeypatch.setattr(server.uvicorn, 'run', lambda app, **kwargs: apps.append(app))
+    # report and fallback model are the same here, so a failed report is not retried
     server.serve(PracticeConfig((ROOT,), data_dir=tmp_path, gateway_base_url='https://example.invalid',
-                                gateway_api_key='fake', deepgram_api_key='fake'))
+                                gateway_api_key='fake', deepgram_api_key='fake',
+                                report_model='same-model', fallback_model='same-model'))
     with TestClient(apps[0]) as client:
         yield client, fake, requests
 

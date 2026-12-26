@@ -10,8 +10,9 @@ from self_talk_coach.conversation.help_ladder import LadderTimings
 
 # Bank sections holding phrases the learner should say; the partner role-plays a situation for them.
 _DEFAULT_PHRASE_SECTIONS = "Daily Life In Germany;Office German;Szenario"
-DEFAULT_PARTNER_MODEL = "deepseek-v4-pro"
-DEFAULT_FALLBACK_MODEL = "claude-sonnet-5"
+# Live probe 2026-12-26: deepseek-v4-pro failed the JSON partner turn 3 of 3 (ADR 0007).
+DEFAULT_PARTNER_MODEL = "claude-sonnet-5"
+DEFAULT_FALLBACK_MODEL = "glm-5-3"
 DEFAULT_REPORT_MODEL = "claude-sonnet-5"
 _REQUIRED = ("DEEPGRAM_API_KEY", "GATEWAY_BASE_URL", "GATEWAY_API_KEY", "STC_QUESTION_BANKS")
 

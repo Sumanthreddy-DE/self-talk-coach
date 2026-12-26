@@ -60,7 +60,7 @@ def test_preflight_command_probes_configured_and_candidate_models(gateway_env, m
     result = CliRunner().invoke(app, ["preflight"])
     assert result.exit_code == 0, result.output
     assert client.calls[:2] == ["p", "f"]
-    assert "space-bunny" in client.calls and "glm-5-3" in client.calls
+    assert {"deepseek-v4-pro", "gpt-6-3-astra", "glm-5-3"} <= set(client.calls)
     assert "empty" in result.output  # the candidates answered "" in this fake
 
 

@@ -15,8 +15,8 @@ BASE = {
 
 def test_defaults_and_parsing() -> None:
     cfg = TalkConfig.from_env(BASE)
-    assert cfg.partner_model == "deepseek-v4-pro"
-    assert cfg.fallback_model == "claude-sonnet-5"
+    assert cfg.partner_model == "claude-sonnet-5"
+    assert cfg.fallback_model == "glm-5-3"
     assert cfg.tts_voice == "de-DE-SeraphinaMultilingualNeural"
     assert cfg.question_banks == (Path("C:/a/bank1.md"), Path("C:/b/bank2.md"))
     assert cfg.ladder == LadderTimings()
@@ -76,7 +76,7 @@ def test_preflight_config_models() -> None:
     from self_talk_coach.conversation.config import PreflightConfig
 
     cfg = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g"})
-    assert cfg.gateway_models == ("deepseek-v4-pro", "claude-sonnet-5")  # partner, fallback, report deduplicated
+    assert cfg.gateway_models == ("claude-sonnet-5", "glm-5-3")  # partner, fallback, report deduplicated
     cfg = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g", "STC_PARTNER_MODEL": "p",
                                     "STC_FALLBACK_MODEL": "f", "STC_REPORT_MODEL": "r"})
     assert cfg.gateway_models == ("p", "f", "r")
