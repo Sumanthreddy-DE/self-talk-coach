@@ -498,13 +498,14 @@ def preflight_command(
     ]
     typer.echo(format_results(results))
     talk_models = {cfg.partner_model, cfg.fallback_model}
-    if not talk_models & {r.model for r in results}:
-        # -m named other models: the talk models were not probed, so no verdict on them
-        typer.echo(f"stc talk nicht geprüft: {cfg.partner_model} und {cfg.fallback_model} waren nicht dabei.")
+    if any(r.ok and r.model in talk_models for r in results):
         return
-    if not any(r.ok and r.model in talk_models for r in results):
-        typer.echo(f"stc talk würde nicht starten: weder {cfg.partner_model} noch {cfg.fallback_model} antwortet.")
-        raise typer.Exit(code=1)
+    if not talk_models <= {r.model for r in results}:
+        # -m left out a talk model: no verdict on whether stc talk starts
+        typer.echo(f"stc talk nicht geprüft: {cfg.partner_model} und {cfg.fallback_model} waren nicht beide dabei.")
+        return
+    typer.echo(f"stc talk würde nicht starten: weder {cfg.partner_model} noch {cfg.fallback_model} antwortet.")
+    raise typer.Exit(code=1)
 
 
 def report_deps(conn, paths: AppPaths, cfg, status=typer.echo):

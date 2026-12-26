@@ -89,3 +89,11 @@ def test_preflight_command_needs_gateway(monkeypatch) -> None:
     result = CliRunner().invoke(app, ["preflight"])
     assert result.exit_code == 1
     assert "GATEWAY_BASE_URL" in result.output
+
+
+def test_preflight_command_one_failed_talk_model_gives_no_verdict(gateway_env, monkeypatch) -> None:
+    client = FakeClient({"p": RuntimeError("429")})
+    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key: client)
+    result = CliRunner().invoke(app, ["preflight", "-m", "p"])
+    assert result.exit_code == 0, result.output
+    assert "nicht beide dabei" in result.output
