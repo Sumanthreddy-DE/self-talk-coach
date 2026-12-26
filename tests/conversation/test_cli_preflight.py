@@ -83,32 +83,3 @@ def test_preflight_command_needs_gateway(monkeypatch) -> None:
     result = CliRunner().invoke(app, ["preflight"])
     assert result.exit_code == 1
     assert "GATEWAY_BASE_URL" in result.output
-
-
-def test_talk_chat_client_follows_provider(monkeypatch) -> None:
-    from self_talk_coach.conversation.config import TalkConfig
-
-    made: list[tuple] = []
-    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key, **kw: made.append(("gateway", url, kw)) or "g")
-    monkeypatch.setattr(cli, "claude_chat_client", lambda key, **kw: made.append(("claude", key, kw)) or "c")
-    base = {"DEEPGRAM_API_KEY": "d", "STC_QUESTION_BANKS": "x.md"}
-    gw = TalkConfig.from_env({**base, "GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g"})
-    cl = TalkConfig.from_env({**base, "STC_LLM_PROVIDER": "claude", "ANTHROPIC_API_KEY": "k"})
-    assert cli.talk_chat_client(gw) == "g"
-    assert cli.talk_chat_client(cl) == "c"
-    assert cli.talk_chat_client(cl, max_tokens=3000) == "c"
-    assert made[-1] == ("claude", "k", {"max_tokens": 3000})
-
-
-def test_preflight_command_claude_provider_judges_talk_by_claude_api(gateway_env, monkeypatch) -> None:
-    monkeypatch.setenv("STC_LLM_PROVIDER", "claude")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    monkeypatch.setenv("STC_PARTNER_MODEL", "claude-sonnet-5-5")
-    monkeypatch.setenv("STC_FALLBACK_MODEL", "claude-haiku-5-5")
-    monkeypatch.setenv("STC_REPORT_MODEL", "claude-sonnet-5-5")
-    monkeypatch.setattr(cli, "gateway_chat_client", lambda url, key: FakeClient({}))
-    claude = FakeClient({"claude-sonnet-5-5": GOOD, "claude-haiku-5-5": GOOD})
-    monkeypatch.setattr(cli, "claude_chat_client", lambda key: claude)
-    result = CliRunner().invoke(app, ["preflight", "-m", "x"])
-    assert result.exit_code == 0, result.output
-    assert claude.calls == ["claude-sonnet-5-5", "claude-haiku-5-5"]

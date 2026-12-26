@@ -89,35 +89,3 @@ def test_preflight_config_names_missing_gateway() -> None:
 
     with pytest.raises(ConfigError, match="GATEWAY_BASE_URL"):
         PreflightConfig.from_env({"GATEWAY_API_KEY": "g"})
-
-
-def test_claude_provider_needs_anthropic_key_not_gateway() -> None:
-    env = {k: v for k, v in BASE.items() if not k.startswith("GATEWAY")}
-    cfg = TalkConfig.from_env({**env, "STC_LLM_PROVIDER": " Claude ", "ANTHROPIC_API_KEY": "k"})
-    assert cfg.llm_provider == "claude"
-    assert cfg.anthropic_api_key == "k"
-    assert (cfg.partner_model, cfg.fallback_model, cfg.report_model) == (
-        "claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-5-5")
-    with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY"):
-        TalkConfig.from_env({**env, "STC_LLM_PROVIDER": "claude"})
-
-
-def test_gateway_is_the_default_provider() -> None:
-    assert TalkConfig.from_env(BASE).llm_provider == "gateway"
-
-
-def test_unknown_provider_is_an_error() -> None:
-    with pytest.raises(ConfigError, match="STC_LLM_PROVIDER"):
-        TalkConfig.from_env({**BASE, "STC_LLM_PROVIDER": "deepseek"})
-
-
-def test_preflight_config_claude_provider_moves_configured_models() -> None:
-    from self_talk_coach.conversation.config import PreflightConfig
-
-    cfg = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g", "STC_LLM_PROVIDER": "claude",
-                                    "ANTHROPIC_API_KEY": "k"})
-    assert cfg.llm_provider == "claude"
-    assert cfg.claude_models == ("claude-sonnet-5-5", "claude-haiku-5-5")
-    assert cfg.gateway_models == ("deepseek-v4-pro", "claude-sonnet-5")  # gateway defaults, for comparison
-    gw = PreflightConfig.from_env({"GATEWAY_BASE_URL": "u", "GATEWAY_API_KEY": "g"})
-    assert gw.claude_models == ("claude-sonnet-5-5", "claude-haiku-5-5")

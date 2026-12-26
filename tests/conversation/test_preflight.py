@@ -167,10 +167,3 @@ def test_claude_client_refusal_raises() -> None:
     sdk, _ = _sdk(SimpleNamespace(stop_reason="refusal", content=[]))
     with pytest.raises(PartnerFormatError):
         ClaudeChatClient(sdk=sdk).complete("claude-sonnet-5-5", PROBE_MESSAGES, 9.0)
-
-
-def test_claude_client_max_tokens_override() -> None:
-    response = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="x")])
-    sdk, messages = _sdk(response)
-    ClaudeChatClient(max_tokens=3000, sdk=sdk).complete("claude-sonnet-5-5", PROBE_MESSAGES, 9.0)
-    assert messages.kwargs["max_tokens"] == 3000

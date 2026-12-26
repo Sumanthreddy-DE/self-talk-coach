@@ -247,8 +247,7 @@ def test_mein_tag_omits_model_answers_even_with_matching_seeds(tmp_path: Path) -
 
 def _report_config(question_banks: list[Path]) -> SimpleNamespace:
     return SimpleNamespace(question_banks=question_banks, gateway_base_url="https://example.invalid",
-                           gateway_api_key="synthetic-test-key", report_model="test-model",
-                           llm_provider="gateway")
+                           gateway_api_key="synthetic-test-key", report_model="test-model")
 
 
 def test_report_deps_missing_bank_skips_model_answers_visibly(tmp_path: Path) -> None:

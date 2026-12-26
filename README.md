@@ -151,8 +151,8 @@ recording without duplicating suggestions you already decided on.
 - **Windows** for `stc talk`: key handling uses `msvcrt`, so it needs a real Windows
   console. The library commands are not tied to Windows.
 - A microphone and speakers
-- For `stc talk`: a Deepgram API key and either an OpenAI-compatible chat endpoint that
-  serves the partner and fallback models, or a Claude API key (`STC_LLM_PROVIDER=claude`)
+- For `stc talk`: a Deepgram API key and an OpenAI-compatible chat endpoint that
+  serves the partner and fallback models
 
 ## Setup
 
@@ -169,20 +169,18 @@ Fill in `.env`:
 | Variable | Needed for | Default |
 |---|---|---|
 | `DEEPGRAM_API_KEY` | `stc talk`, `stc web` (required) | none |
-| `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` | `stc web`, `stc analyze`, `stc preflight`; `stc talk` with the gateway provider (required) | none |
-| `STC_LLM_PROVIDER` | Who serves the `stc talk` partner and report: `gateway` or `claude` (Claude API) | `gateway` |
-| `ANTHROPIC_API_KEY` | `stc talk` with `STC_LLM_PROVIDER=claude` (required); `stc preflight` probes the Claude API when set | none |
+| `GATEWAY_BASE_URL`, `GATEWAY_API_KEY` | `stc talk`, `stc web` (required) | none |
 | `STC_PRACTICE_ROOTS` | `stc web` (required): `;`-separated Markdown folders with distinct names | none |
 | `STC_PRACTICE_SKIP` | `stc web`: `;`-separated globs replacing the defaults; leave unset to keep them | `DEFAULT_SKIP` in `practice/config.py` |
 | `STC_TTS_VOICE_EN` | English discussion voice | `en-US-AvaMultilingualNeural` |
 | `STC_WEB_PORT` | Loopback port for `stc web` | `8791` |
 | `STC_QUESTION_BANKS` | `stc talk` (required): `;`-separated absolute paths to your Markdown banks, read in place | none |
-| `STC_PARTNER_MODEL` | Main partner model | `deepseek-v4-pro` (`claude-sonnet-5-5` with `claude`) |
-| `STC_FALLBACK_MODEL` | Used when the main model fails | `claude-sonnet-5` (`claude-haiku-5-5` with `claude`) |
+| `STC_PARTNER_MODEL` | Main partner model | `deepseek-v4-pro` |
+| `STC_FALLBACK_MODEL` | Used when the main model fails | `claude-sonnet-5` |
 | `STC_TTS_VOICE` | edge-tts voice | `de-DE-SeraphinaMultilingualNeural` |
 | `STC_LADDER_SECONDS` | Help-ladder timings | `4,8,12` |
 | `STC_MEIN_TAG_LADDER_SECONDS` | Help-ladder timings in Mein Tag | `15,25,35` |
-| `STC_REPORT_MODEL` | Model for the session report | `claude-sonnet-5` (`claude-sonnet-5-5` with `claude`) |
+| `STC_REPORT_MODEL` | Model for the session report | `claude-sonnet-5` |
 | `STC_PHRASE_SECTIONS` | Bank sections that hold phrases to say | `Daily Life In Germany;Office German;Szenario` |
 
 A question bank looks like this:
@@ -206,15 +204,7 @@ stc talk                                # choose a scenario from the menu
 stc talk --scenario "Interview: Core"   # or start in one directly
 stc talk --mein-tag                     # free talk about your day
 stc report 13                           # rebuild the report of conversation 13
-stc preflight                           # does each provider and model answer, and how fast?
 ```
-
-Before the first turn, `stc talk` sends one short partner turn to the main model. If it does
-not answer, a `[Hinweis]` line says why and the conversation runs on the fallback model; if
-neither answers, `stc talk` stops with the reasons instead of starting a session that cannot
-work. `--no-preflight` skips the check. `stc preflight` runs the same probe for every model
-(`-m` to choose, `--claude-model` for the Claude API, `--runs 3` to repeat) and prints the
-status (`ok`, `empty`, `format`, `error`), the seconds and the reply or reason.
 
 Or double-click `scripts\talk.bat`: it opens in the repo root and starts `stc talk` with
 the scenario menu (type a number or `m`, then Enter). `scripts\mein-tag.bat` starts Mein Tag
