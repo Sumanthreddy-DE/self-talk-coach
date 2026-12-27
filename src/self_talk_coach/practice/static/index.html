@@ -34,8 +34,15 @@
   article,details,form { background:white; border:1px solid var(--line); border-radius:1rem;
     padding:clamp(.85rem,3vw,1.4rem); margin:.8rem 0 }
   summary { font-weight:600 }
-  #catalog details details { margin-bottom:0; padding:.75rem 1rem; background:#f5f6f1 }
+  #catalog details details { margin:.6rem 0 0; padding:.75rem 1rem; background:#f5f6f1 }
+  #catalog details details details { background:white }
   #catalog summary small { font-weight:400 }
+  #catalog summary + button { margin-top:.6rem }
+  .switch { display:inline-flex; margin:.8rem 0 .2rem }
+  .switch button { border-radius:0; min-width:3.4rem; padding:.45rem .8rem }
+  .switch button:first-child { border-radius:.65rem 0 0 .65rem; border-right:0 }
+  .switch button:last-child { border-radius:0 .65rem .65rem 0 }
+  .switch button[aria-pressed=true],.switch button[aria-pressed=true]:hover { background:var(--sea); border-color:var(--sea); color:#fff }
   .prompt { background:#e2efe6; border:0; padding:clamp(1rem,4vw,2rem) }
   .stretch { flex:1; min-width:8rem }
   .list { display:grid; gap:.55rem; margin:1rem 0 }
@@ -57,6 +64,8 @@
   #notes:empty { display:none }
   #stop,#send { margin-left:auto }
   @media(max-width:480px) { body { font-size:.95rem } header { margin-bottom:.8rem }
+    nav button { padding-left:0; padding-right:0; font-size:.82rem } #topics .row { margin-bottom:.7rem }
+    #catalog details details { padding:.7rem .75rem }
     header strong { font-size:1rem } form small { display:none } .log li { max-width:100% } }
 </style>
 <header>
@@ -74,6 +83,7 @@
       <button class="primary" id="random">Random question</button></div>
     <article class="prompt" id="draw" hidden></article>
     <div class="row"><input type="search" class="stretch" id="search" placeholder="Search topics and questions" aria-label="Search topics and questions"><small id="count"></small></div>
+    <div id="problems" class="notice" hidden></div>
     <div id="catalog"></div><details><summary id="fileCount">Source files</summary><div id="files"></div></details>
   </section>
   <section id="today" hidden>
@@ -164,10 +174,69 @@ function show(name) {
   window.scrollTo(0,0);
 }
 async function choose(id) {
-  $('topic').value = id;
+  const entries = corpus.areas.flatMap(a => a.groups).flatMap(g => g.topics);
+  const entry = entries.find(e => Object.values(e).includes(id));
+  $('topic').value = entry ? shownId(entry) : '';
   if (await resumeActive()) return;
   show('discussion');
   $('setup').hidden = false; $('session').hidden = true;
+}
+const opened = new Set();  // what the learner opened, kept when the list is drawn again
+function fold(key, name, count, open) {
+  const el = node('details',''), summary = node('summary',name);
+  if (open || opened.has(key)) el.setAttribute('open','');
+  // A click fires before the browser toggles the element. A search opens groups without saving that.
+  summary.onclick = () => { if (!$('search').value.trim()) el.open ? opened.delete(key) : opened.add(key); };
+  if (count) summary.append(node('small',` · ${count}`));
+  el.append(summary);
+  return el;
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const shownId = entry => entry[lang()];
+const paired = entry => entry.de !== entry.en;
+function languageSwitch() {
+  const box = node('div','','switch');
+  box.setAttribute('role','group'); box.setAttribute('aria-label','Question language');
+  for (const code of ['de','en']) {
+    const button = node('button',code.toUpperCase());
+    button.setAttribute('aria-pressed',lang() === code);
+    button.onclick = () => {
+      if (busy || recorder) return;
+      setLanguage(code);
+      document.querySelector('.switch [aria-pressed=true]').focus();
+    };
+    box.append(button);
+  }
+  return box;
+}
+function setLanguage(code) {
+  $('language').value = code;
+  if (corpus) { topicOptions(); catalog(); }
+}
+function topicOptions() {
+  const before = $('topic').value, list = [];
+  let selected = '';
+  for (const area of corpus.areas) for (const group of area.groups) {
+    const options = document.createElement('optgroup');
+    options.label = `${area.name} · ${group.name[lang()]}`;
+    for (const entry of group.topics) {
+      if (Object.values(entry).includes(before)) selected = shownId(entry);
+      options.append(new Option(corpus.byId.get(shownId(entry)).title,shownId(entry)));
+    }
+    list.push(options);
+  }
+  $('topic').replaceChildren(...list);
+  if (selected) $('topic').value = selected;
+}
+function topicCard(entry, questions, query) {
+  const t = corpus.byId.get(shownId(entry)), qs = questions.get(t.id) || [];
+  const card = fold(entry.en,t.title,[qs.length > 1 && plural(qs.length,'question'),
+    !paired(entry) && t.language !== lang() && t.language.toUpperCase()].filter(Boolean).join(' · '),
+    query && qs.length > 1 && qs.some(q => q.toLowerCase().includes(query)));
+  const more = qs.filter(q => !t.title.includes(q));
+  if (more.length) { const items = node('ul',''); more.forEach(q => items.append(node('li',q))); card.append(items); }
+  card.append(action('Discuss topic', () => choose(t.id)));
+  return card;
 }
 function catalog() {
   const query = $('search').value.trim().toLowerCase();
@@ -176,50 +245,49 @@ function catalog() {
     if (!questions.has(q.topic_id)) questions.set(q.topic_id, []);
     questions.get(q.topic_id).push(q.text);
   }
-  const groups = new Map();
-  let matches = 0;
-  for (const t of corpus.topics) {
-    const qs = questions.get(t.id) || [];
-    if (![t.title,t.file,...qs].join(' ').toLowerCase().includes(query)) continue;
-    if (!groups.has(t.file)) groups.set(t.file, []);
-    matches++;
-    const card = node('details',''), summary = node('summary',t.title);
-    if (query && qs.some(q => q.toLowerCase().includes(query))) card.setAttribute('open','');
-    summary.append(node('small',` · ${qs.length} Q · ${t.language.toUpperCase()}`));
-    const items = node('ul','');
-    qs.forEach(q => items.append(node('li',q)));
-    card.append(summary,items,action('Discuss topic', () => choose(t.id)));
-    groups.get(t.file).push(card);
-  }
+  const text = id => {
+    const t = corpus.byId.get(id);
+    return [t.title,t.file,...(questions.get(id) || [])];
+  };
+  const found = entry => [entry.de,entry.en].flatMap(text).join('\n').toLowerCase().includes(query);
   const list = document.createDocumentFragment();
-  for (const {file,topics,questions} of corpus.files) {
-    const cards = groups.get(file) || [];
-    if (query && !cards.length) continue;
-    const group = node('details',''), summary = node('summary',file);
-    if (query) group.setAttribute('open','');
-    const count = query ? `${cards.length} of ${topics}` : topics;
-    summary.append(node('small',` · ${count} topic${topics === 1 ? '' : 's'} · ${questions} question${questions === 1 ? '' : 's'}`));
-    group.append(summary,...cards);
-    if (!cards.length) group.append(node('p','No topic headings in this file.'));
-    list.append(group);
+  let matches = 0, total = 0;
+  for (const area of corpus.areas) {
+    const all = area.groups.flatMap(g => g.topics).length;
+    const groups = area.groups.map(g => ({...g, topics:g.topics.filter(found)})).filter(g => g.topics.length);
+    const hits = groups.flatMap(g => g.topics).length;
+    total += all; matches += hits;
+    if (!hits) continue;
+    const box = fold(area.name,area.name,query ? `${hits} of ${all}` : plural(all,'topic'),query);
+    if (groups.some(g => g.topics.some(paired))) box.append(languageSwitch());
+    for (const g of groups) {
+      const group = fold(`${area.name}/${g.name.en}`,g.name[lang()],plural(g.topics.length,'topic'),query);
+      group.append(...g.topics.map(entry => topicCard(entry,questions,query)));
+      box.append(group);
+    }
+    list.append(box);
   }
-  $('count').textContent = `${matches} topics · ${corpus.questions.length} total questions`;
+  $('count').textContent = query ? `${matches} of ${total} topics` : plural(total,'topic');
   if (!list.childElementCount) list.append(node('p','No matching topics. Check your search or source files.'));
   $('catalog').replaceChildren(list);
 }
 async function loadTopics(reload = false) {
   corpus = await api('/api/topics' + (reload ? '?reload=1' : ''));
   $('draw').hidden = true;
-  $('topic').replaceChildren(...corpus.topics.map(t => new Option(`${t.title} · ${t.file}`,t.id)));
-  $('fileCount').textContent = `Source files · ${corpus.files.length} included · ${corpus.skipped.length} skipped`;
+  corpus.byId = new Map(corpus.topics.map(t => [t.id,t]));
+  topicOptions();
+  $('problems').hidden = !corpus.problems.length;
+  $('problems').replaceChildren(node('strong','Check the topic map'),...corpus.problems.map(p => node('div',p)));
+  $('fileCount').textContent = `Source files · ${corpus.files.length} included · ${corpus.hidden.length} hidden · ${corpus.skipped.length} skipped`;
   $('files').replaceChildren(...corpus.files.map(f => node('div',`${f.file} · ${f.topics} topics, ${f.questions} questions`)),
+    node('h3','Hidden by the topic map'), ...corpus.hidden.map(f => node('div',f)),
     node('h3','Skipped'), ...corpus.skipped.map(f => node('div',f)));
   catalog();
 }
 $('search').oninput = catalog;
 $('reload').onclick = () => run(() => loadTopics(true),'Reading topic files…');
 $('random').onclick = () => run(async () => {
-  const {question:q} = await api('/api/random');
+  const {question:q} = await api(`/api/random?language=${lang()}`);
   $('draw').replaceChildren(node('h2',q.text),action('Discuss this topic', () => choose(q.topic_id)));
   $('draw').hidden = false;
 });
@@ -262,7 +330,7 @@ function bubble(entry, play = false) {
   if (active) li.scrollIntoView({block:'center'});
 }
 function renderSession(s, play = false) {
-  sid = s.id; active = s.status === 'active'; $('language').value = s.language;
+  sid = s.id; active = s.status === 'active'; setLanguage(s.language);
   $('setup').hidden = true; $('session').hidden = false;
   $('title').textContent = s.title; $('sessionStatus').textContent = `${s.language.toUpperCase()} · ${s.status.replaceAll('_',' ')}`;
   $('stop').hidden = !active; $('new').hidden = active; $('retry').hidden = true;
@@ -309,7 +377,7 @@ for (const tab of tabs) tab.onclick = () => run(async () => {
   if (view === 'history') await loadHistory();
   if (view === 'discussion' && !await resumeActive() && active) await openSession(sid);
 }, 'Loading…');
-$('language').onchange = () => { if (view === 'today') run(today,'Preparing question…'); };
+$('language').onchange = () => { setLanguage(lang()); if (view === 'today') run(today,'Preparing question…'); };
 $('start').onclick = () => run(async () => {
   const topic_id = $('topic').value, language = lang();
   const data = await post('/api/discussions',{topic_id,language});

@@ -331,3 +331,47 @@ def test_practice_page_is_packaged_and_private(web):
     config = tomllib.loads((ROOT.parents[3] / 'pyproject.toml').read_text())
     assets = config['tool']['setuptools']['package-data']['self_talk_coach.practice']
     assert any(Path('static/index.html').match(pattern) for pattern in assets)
+
+
+def test_topic_map_sorts_hides_and_keeps_old_discussions(web, tmp_path):
+    client, fake = web
+    index = client.get('/api/topics').json()
+    assert [a['name'] for a in index['areas']] == ['Not sorted yet']
+    assert 'not found' in index['problems'][0]
+
+    sid = start(client, fake).json()['id']
+    topic = client.get(f'/api/discussions/{sid}').json()['topic_id']
+    beds = [t['id'] for t in index['topics'] if t['file'] == 'Garden/beds.md' and t['id'] != topic]
+    (tmp_path / 'topic-map.toml').write_text(
+        f'hide = {json.dumps([topic])}\n[[area]]\nname = "Beds"\n[[area.group]]\nname = "All"\n'
+        f'topics = {json.dumps(beds)}\n', encoding='utf-8')
+    index = client.get('/api/topics', params={'reload': True}).json()
+    assert [a['name'] for a in index['areas']] == ['Beds', 'Not sorted yet']
+    assert index['hidden'] == [topic] and index['problems'] == []
+    assert topic not in {t['id'] for t in index['topics']} | {q['topic_id'] for q in index['questions']}
+
+    # The discussion started before its topic was hidden: open it, go on, and get notes.
+    assert client.get(f'/api/discussions/{sid}').json()['entries'][0]['text'] == 'Explain the garden?'
+    assert client.post(f'/api/discussions/{sid}/turn', json={'text': 'green'}).status_code == 200
+    fake.responses += ['And then?', NOTES]
+    assert client.post(f'/api/discussions/{sid}/reply').json()['entries'][0]['text'] == 'And then?'
+    client.post(f'/api/discussions/{sid}/stop')
+    assert client.get(f'/api/discussions/{sid}').json()['status'] == 'done'
+    assert client.post('/api/discussions', json={'topic_id': topic, 'language': 'de'}).status_code == 404
+
+
+def test_random_question_uses_the_chosen_language_of_a_pair(web, tmp_path, monkeypatch):
+    client, _ = web
+    (tmp_path / 'topic-map.toml').write_text(
+        '[[area]]\nname = "Q"\n[[area.group]]\nde = "G/de.md"\nen = "G/en.md"\n', encoding='utf-8')
+    root = tmp_path / 'G'
+    root.mkdir()
+    (root / 'de.md').write_text('# 1. A\n## 1.1 Warum?\n', encoding='utf-8')
+    (root / 'en.md').write_text('# 1. A\n## 1.1 Why?\n', encoding='utf-8')
+    pools = []
+    monkeypatch.setattr(server.random, 'choice', lambda pool: pools.append(pool) or pool[0])
+    deps = server.WebDeps(None, None, None, lambda: date(2026, 1, 1), lambda: datetime(2026, 1, 1))
+    with TestClient(server.create_app(PracticeConfig((root,), data_dir=tmp_path), deps)) as paired:
+        assert paired.get('/api/random?language=en').json()['question']['text'] == 'Why?'
+        assert paired.get('/api/random?language=de').json()['question']['text'] == 'Warum?'
+    assert [len(pool) for pool in pools] == [1, 1]

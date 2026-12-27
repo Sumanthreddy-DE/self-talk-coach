@@ -26,6 +26,7 @@ from . import coach
 from .config import PracticeConfig
 from .corpus import Corpus, load_corpus
 from .store import PracticeStore, atomic_write_text
+from .topic_map import Layout, arrange, load_topic_map
 
 Language = Literal["en", "de"]
 MAX_UPLOAD = 16 * 1024 * 1024
@@ -100,7 +101,7 @@ class _Practice:
     def __init__(self, config: PracticeConfig, deps: WebDeps) -> None:
         self.config = config
         self.deps = deps
-        self.corpus = load_corpus(config.roots, config.skip)
+        self.load_topics()
         self.store = PracticeStore(config.data_dir)
         self.models = tuple(dict.fromkeys((config.partner_model, config.fallback_model)))
         self.report_models = tuple(dict.fromkeys((config.report_model, config.fallback_model)))
@@ -115,6 +116,11 @@ class _Practice:
             elif previous["status"] == "writing_notes":
                 record = self.store.load_discussion(previous["id"])
                 self._failed(record, "Notes interrupted by server restart")
+
+    def load_topics(self) -> None:
+        topic_map, problem = load_topic_map(self.config.topic_map)
+        self.corpus = load_corpus(self.config.roots, self.config.skip, topic_map.hide)
+        self.layout = arrange(self.corpus, topic_map, problem)
 
     def day(self, day: date) -> dict:
         try:
@@ -264,12 +270,14 @@ class _Practice:
         return Response(audio, media_type="audio/mpeg")
 
 
-def _index(corpus: Corpus) -> dict:
+def _index(corpus: Corpus, layout: Layout) -> dict:
     topics = Counter(t.file for t in corpus.topics)
     source = {t.id: t.file for t in corpus.topics}
     questions = Counter(source[q.topic_id] for q in corpus.questions)
     files = [{"file": f, "topics": topics[f], "questions": questions[f]} for f in corpus.files]
-    return {"files": files, "skipped": corpus.skipped, "topics": corpus.topics, "questions": corpus.questions}
+    return {"files": files, "skipped": corpus.skipped, "hidden": corpus.hidden,
+            "topics": corpus.topics, "questions": corpus.questions,
+            "areas": layout.areas, "problems": layout.problems}
 
 
 def _browse(app: FastAPI, practice: _Practice) -> None:
@@ -280,12 +288,13 @@ def _browse(app: FastAPI, practice: _Practice) -> None:
     @app.get("/api/topics")
     def topics(reload: bool = False) -> dict:
         if reload:
-            practice.corpus = load_corpus(practice.config.roots, practice.config.skip)
-        return _index(practice.corpus)
+            practice.load_topics()
+        return _index(practice.corpus, practice.layout)
 
     @app.get("/api/random")
-    def random_question() -> dict:
-        questions = practice.corpus.questions
+    def random_question(language: Language = "en") -> dict:
+        twins = practice.layout.other_language(language)
+        questions = [q for q in practice.corpus.questions if q.topic_id not in twins]
         if not questions:
             raise HTTPException(404, "No questions found")
         return {"question": random.choice(questions)}
