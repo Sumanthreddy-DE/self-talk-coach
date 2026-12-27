@@ -4,14 +4,13 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Sequence
-from dataclasses import asdict
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
-from .corpus import Corpus, Topic
+from .corpus import Topic
 
 
 def pick_daily(day: date, question_ids: Sequence[str]) -> str:
@@ -49,14 +48,14 @@ class PracticeStore:
     def load_day(self, day: date) -> dict:
         return _read(self._days / f"{day.isoformat()}.json")
 
-    def daily(self, day: date, corpus: Corpus) -> dict:
+    def daily(self, day: date, questions: Mapping[str, dict]) -> dict:
+        """The day's record. The first call picks the question; later changes to the files don't matter."""
         with self._daily_lock:
             path = self._days / f"{day.isoformat()}.json"
             if path.exists():
                 return _read(path)
-            by_id = {q.id: q for q in corpus.questions}
-            question = by_id[pick_daily(day, list(by_id))]
-            record = {"date": day.isoformat(), "question": asdict(question), "attempts": []}
+            question = questions[pick_daily(day, list(questions))]
+            record = {"date": day.isoformat(), "question": question, "attempts": []}
             _save(path, record)
             return record
 

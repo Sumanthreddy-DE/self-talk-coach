@@ -15,12 +15,13 @@ CORPUS = load_corpus([Path(__file__).parent / 'fixtures/Garden'], DEFAULT_SKIP)
 
 def test_frozen_daily_and_concurrent_attempts_survive_restart(tmp_path):
     store = PracticeStore(tmp_path)
-    first = store.daily(DAY, CORPUS)
-    store.daily(DAY + timedelta(days=1), CORPUS)
+    questions = {id: {'id': id, 'text': f'{id}?'} for id in 'abc'}
+    first = store.daily(DAY, questions)
+    store.daily(DAY + timedelta(days=1), questions)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda i: store.add_attempt(DAY, {'answer': str(i)}), range(12)))
     reopened = PracticeStore(tmp_path)
-    after = reopened.daily(DAY, load_corpus([], []))
+    after = reopened.daily(DAY, {})
     assert first['question'] == after['question']
     assert {a['answer'] for a in after['attempts']} == {str(i) for i in range(12)}
     assert [d['attempts'] for d in reopened.history()['days']] == [0, 12]

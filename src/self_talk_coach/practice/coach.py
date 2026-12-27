@@ -1,6 +1,7 @@
 """Separate browser prompts; only verified learner quotes become corrections."""
 
 import json
+import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -10,9 +11,11 @@ from pydantic import BaseModel, Field
 from self_talk_coach.conversation.partner import ChatClient
 from self_talk_coach.conversation.report_llm import contains_quote
 
+_log = logging.getLogger(__name__)
+
 
 class CoachUnavailable(Exception):
-    """Contains only model names and failure types, safe for the chat log."""
+    """Says in plain words why no model answered, safe for the page."""
 
 
 class EmptyReply(ValueError):
@@ -91,6 +94,33 @@ class _Findings(BaseModel):
     phrasing: list[_Phrasing]
 
 
+_KEY = re.compile(r"[\w-]{24,}")
+
+
+def _gateway_message(exc: Exception) -> str:
+    """The gateway's own words, for example about used-up credit. Shortened, and without keys."""
+    body = getattr(exc, "body", None)
+    message = body.get("message") if isinstance(body, dict) else None
+    if not isinstance(message, str):
+        return ""
+    return _KEY.sub("…", " ".join(message.split()))[:160]
+
+
+def _cause(exc: Exception) -> str:
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__
+    if isinstance(exc, EmptyReply | InvalidReply):
+        return "gave an unusable answer"
+    if isinstance(exc, TimeoutError) or "Timeout" in name:
+        return "took too long"
+    if isinstance(status, int) and status >= 500:
+        return "was busy"
+    if isinstance(status, int):
+        said = _gateway_message(exc)
+        return f"refused the request ({status}{': ' + said if said else ''})"
+    return "could not be reached" if isinstance(exc, OSError) or "Connection" in name else f"failed ({name})"
+
+
 def _ask[T](client: ChatClient, models: Sequence[str], language: str, instruction: str,
             data: dict, parse: Callable[[str], T], timeout: int = 60) -> tuple[T, str, str | None]:
     target = {"en": "English", "de": "German"}[language]
@@ -100,7 +130,7 @@ def _ask[T](client: ChatClient, models: Sequence[str], language: str, instructio
     user = f"Task: {system}\n\nData (JSON):\n{json.dumps(data, ensure_ascii=False)}"
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     errors = []
-    for model in models:
+    for i, model in enumerate(models):
         try:
             raw = client.complete(model, messages, timeout).strip()
             if raw.startswith("```"):
@@ -112,11 +142,13 @@ def _ask[T](client: ChatClient, models: Sequence[str], language: str, instructio
             except ValueError:
                 raise InvalidReply from None
         except Exception as exc:
-            errors.append(f"{model} failed ({type(exc).__name__})")
+            _log.warning("%s failed: %s %s", model, type(exc).__name__, _gateway_message(exc))
+            who = "The AI" if len(models) == 1 else "The backup AI" if i else "The main AI"
+            errors.append(f"{who} {_cause(exc)}.")
             continue
-        notice = "; ".join([*errors, f"using {model}"]) if errors else None
+        notice = " ".join([*errors, "The backup AI answered."]) if errors else None
         return value, model, notice
-    raise CoachUnavailable("; ".join(errors) or "No model configured")
+    raise CoachUnavailable(" ".join(errors) or "No model configured.")
 
 
 def improve_answer(client: ChatClient, *, models: Sequence[str], question: str,
@@ -133,9 +165,28 @@ def improve_answer(client: ChatClient, *, models: Sequence[str], question: str,
     return Improvement(result.improved, kept, len(result.changes) - len(kept), model, notice)
 
 
+_QUOTES = {'"': '"', "'": "'", "„": "“”", "“": "”", "»": "«", "«": "»"}
+
+
+def _question_text(raw: str) -> str:
+    """The bare question. In a trial on 2026-12-27, claude-sonnet-5 wrapped 4 of 5 translations
+    in JSON or quotation marks although the prompt asks for the question only."""
+    text = raw
+    if text.startswith("{"):
+        values = list(json.loads(text).values())
+        if len(values) != 1 or not isinstance(values[0], str):
+            raise InvalidReply
+        text = values[0].strip()
+    if len(text) > 1 and text[-1] in _QUOTES.get(text[0], ""):
+        text = text[1:-1].strip()
+    if not text or "\n" in text:
+        raise InvalidReply
+    return text
+
+
 def translate_question(client: ChatClient, *, models: Sequence[str], question: str, language: str) -> Reply:
     return Reply(*_ask(client, models, language, "Translate the question. Return only the question.",
-                       {"question": question}, str))
+                       {"question": question}, _question_text))
 
 
 def _context(title: str, body: str, entries: Sequence[dict] = ()) -> dict:
@@ -157,10 +208,19 @@ def discussion_opening(client: ChatClient, *, models: Sequence[str], title: str,
                        _context(title, body), _partner_text))
 
 
+_FORMAL = re.compile(r"\b(?:Sie|Ihnen|Ihr(?:e[mnrs]?)?)\b")
+
+
+def _address(entries: Sequence[dict]) -> str:
+    """Keep the form of address of the opening question: interview questions use Sie."""
+    opening = next((e["text"] for e in entries if e["role"] == "partner"), "")
+    return "mit Sie an, nie mit du" if _FORMAL.search(opening) else "mit du an, nie mit Sie"
+
+
 def discussion_reply(client: ChatClient, *, models: Sequence[str], title: str, body: str,
                      language: str, entries: Sequence[dict]) -> Reply:
     instruction = (
-        "Stelle genau eine kurze Folge- oder Gegenfrage zur letzten Aussage. Sprich den Lerner mit du an, nie mit Sie. Du bist der Gesprächspartner, nicht der Lerner; der Lerner antwortet auf deine Frage."
+        f"Stelle genau eine kurze Folge- oder Gegenfrage zur letzten Aussage. Sprich den Lerner {_address(entries)}. Du bist der Gesprächspartner, nicht der Lerner; der Lerner antwortet auf deine Frage."
         if language == "de" else
         "Ask one short follow-up or counter-question about the last answer. You are the partner, not the learner; learner entries are the person you speak to, you ask and the learner answers."
     )

@@ -229,12 +229,63 @@ Open the private HTTPS proxy URL in your browser. The microphone requires a
 secure context and a browser that records Opus in WebM. The app has no login;
 restrict access to your own devices.
 
-**Topics** lists Markdown `##` sections, questions and excluded files. Reload
-after editing the folders, draw a random question, or choose a topic to discuss.
+**Topics** shows areas, groups and Markdown `##` sections, all closed at first, plus
+the excluded files. Reload after editing the folders or the private files below, draw a
+random question, or choose a question to discuss. The page shows one language at a time.
 **Today** freezes one question per server day. Choose English or German, type
 an answer or press Record (Space) to start and again to send. Each attempt gets
 its own rewrite and checked changes. In **Discussion**, the language locks when
 you start. Stop to request notes; reopen the transcript or a past day in **History**.
+
+**Topic map.** `data/practice/topic-map.toml` is optional and private. It sorts topics
+into areas and groups, and hides what you don't want to practise. A topic is written as
+`Folder/file.md#Heading`:
+
+```toml
+hide = [
+  "Garden/plan.md",                       # a whole file
+  "Garden/beds.md#Old notes",             # a `#` or `##` section
+  "Garden/beds.md#Soil#What is compost?", # one numbered question in a section
+]
+
+[[area]]
+name = "Garden"
+
+[[area.group]]                  # chosen topics
+name = "Beds"
+topics = ["Garden/beds.md#Soil", "Garden/beds.md#Water"]
+
+[[area.group]]                  # one group per `#` heading; add a name for a single group
+file = "Garden/tools.md"
+
+[[area.group]]                  # one entry with a DE/EN switch, paired by the number
+de = "Garden/fragen.md"         # that starts each heading (`## 1.2 ...`)
+en = "Garden/questions.md"
+
+[[area.group]]                  # sentences to use, not questions: open for discussion,
+name = "Useful sentences"       # never drawn by Today or Random
+phrases = true
+topics = ["Garden/phrases.md#At the shop"]
+```
+
+Topics missing from the map appear under "Not sorted yet". The page also says when the
+map is missing or broken, and when an entry matches nothing or is listed twice. Old
+discussions about hidden topics still open in **History**.
+
+**Prepared questions.** `data/practice/questions.toml` is optional and private too. It turns
+a section that is a short label or a script into a real question, and replaces the
+questions found in that section. Repeat a topic to give it several questions:
+
+```toml
+[[ask]]
+topic = "Garden/beds.md#Soil"
+de = "Wie bereiten Sie den Boden vor?"
+en = "How do you prepare the soil?"
+```
+
+A discussion opens with the question you chose; the AI writes the opening only for a
+topic without one. A question that exists in one language is translated once and saved in
+`data/practice/translations.json`, where you can correct it (then reload).
 
 Deepgram receives voice answers, the gateway receives the question or the selected
 topic reference and conversation, and edge-tts receives partner speech. Only the

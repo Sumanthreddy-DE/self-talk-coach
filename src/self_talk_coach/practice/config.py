@@ -36,6 +36,18 @@ class PracticeConfig:
     gateway_api_key: str = field(default="", repr=False)
     deepgram_api_key: str = field(default="", repr=False)
 
+    @property
+    def topic_map(self) -> Path:
+        return self.data_dir / "topic-map.toml"
+
+    @property
+    def questions(self) -> Path:
+        return self.data_dir / "questions.toml"
+
+    @property
+    def translations(self) -> Path:
+        return self.data_dir / "translations.json"
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
         roots = tuple(Path(p).expanduser().absolute() for p in _split(env.get("STC_PRACTICE_ROOTS", "")))

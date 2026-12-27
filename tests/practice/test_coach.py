@@ -33,7 +33,7 @@ def test_improvement_retries_invalid_data_and_filters_unverified_quotes():
     chat = Chat('{}', f'```json\n{good}\n```')
     result = coach.improve_answer(chat, models=['first', 'second'], question='Food?',
                                   answer='Birds eats seeds.', language='en')
-    assert result.model == 'second' and 'first' in result.notice
+    assert result.model == 'second' and 'unusable answer' in result.notice
     assert result.dropped == 1 and [c.better for c in result.changes] == ['birds eat']
     assert chat.calls[0][2] == 60
 
@@ -41,13 +41,35 @@ def test_improvement_retries_invalid_data_and_filters_unverified_quotes():
 def test_unavailable_does_not_leak_exception_details():
     with pytest.raises(coach.CoachUnavailable) as exc:
         coach.discussion_opening(Chat(TimeoutError('private'), OSError('hidden')), **TOPIC)
-    assert 'TimeoutError' in str(exc.value) and 'OSError' in str(exc.value)
-    assert 'private' not in str(exc.value) and 'hidden' not in str(exc.value)
+    assert str(exc.value) == 'The main AI took too long. The backup AI could not be reached.'
+
+
+class Refused(Exception):
+    def __init__(self, status, message):
+        super().__init__(f'raw {message}')
+        self.status_code, self.body = status, {'message': message}
+
+
+@pytest.mark.parametrize('status, message, notice', [
+    (500, 'private stack', 'The main AI was busy.'),
+    (429, 'Credits used up,\n reset on Friday', 'The main AI refused the request (429: Credits used up, reset on Friday).'),
+    (401, 'Bad key sk-abcdefghijklmnopqrstuvwxyz123', 'The main AI refused the request (401: Bad key …).'),
+    (429, 'word ' * 100, f"The main AI refused the request (429: {('word ' * 100)[:160]})."),
+    (400, None, 'The main AI refused the request (400).'),
+])
+def test_gateway_reason_is_plain_short_and_without_keys(status, message, notice):
+    reply = coach.discussion_opening(Chat(Refused(status, message), 'Explain seeds?'), **TOPIC)
+    assert reply.notice == f'{notice} The backup AI answered.'
+
+
+def test_single_model_is_not_called_main_or_backup():
+    with pytest.raises(coach.CoachUnavailable, match=r'^The AI took too long\.$'):
+        coach.discussion_opening(Chat(TimeoutError()), **dict(TOPIC, models=['one']))
 
 
 def test_empty_partner_reply_names_the_cause_in_the_fallback_notice():
     reply = coach.discussion_opening(Chat('  \n', 'Explain seeds?'), **TOPIC)
-    assert reply.notice == 'one failed (EmptyReply); using two'
+    assert reply.notice == 'The main AI gave an unusable answer. The backup AI answered.'
 
 
 @pytest.mark.parametrize(('language', 'requirement'), [
@@ -80,7 +102,7 @@ def test_partner_opening_and_reply_reject_unusable_shapes(bad):
         kwargs = dict(TOPIC, entries=ENTRIES) if call is coach.discussion_reply else TOPIC
         result = call(Chat(bad, 'Why seeds?'), **kwargs)
         assert result.model == 'two' and result.text == 'Why seeds?'
-        assert result.notice == 'one failed (InvalidReply); using two'
+        assert result.notice == 'The main AI gave an unusable answer. The backup AI answered.'
 
 
 @pytest.mark.parametrize('text', ['Hallo', 'Explain your day.', 'Erklär mir bitte RAG.', 'Describe seeds.'])
@@ -88,7 +110,7 @@ def test_only_follow_ups_need_a_question_mark(text):
     opened = coach.discussion_opening(Chat(text), **TOPIC)
     assert opened.text == text and opened.notice is None
     reply = coach.discussion_reply(Chat(text, 'What else?'), **TOPIC, entries=ENTRIES)
-    assert reply.text == 'What else?' and 'InvalidReply' in reply.notice
+    assert reply.text == 'What else?' and 'unusable answer' in reply.notice
 
 
 def test_german_partner_and_report_prompts_use_du_and_keep_roles_clear():
@@ -126,6 +148,31 @@ def test_translation_is_not_filtered_as_partner_speech():
     assert result.text == '**Blüten**' and result.notice is None
 
 
+@pytest.mark.parametrize('raw', [
+    'Was blüht?', '"Was blüht?"', '„Was blüht?“', '»Was blüht?«', '{"question": "Was blüht?"}',
+    '```json\n{"translation": "„Was blüht?“"}\n```',
+])
+def test_translation_is_the_bare_question(raw):
+    assert coach.translate_question(Chat(raw), models=['one'], question='?', language='de').text == 'Was blüht?'
+
+
+@pytest.mark.parametrize('raw', ['{"a": 1}', '{"a": "x", "b": "y"}', '{broken', '""', 'Hier ist sie:\nWas blüht?'])
+def test_unusable_translation_goes_to_the_backup(raw):
+    reply = coach.translate_question(Chat(raw, 'Was blüht?'), models=['one', 'two'], question='?', language='de')
+    assert reply.text == 'Was blüht?' and reply.model == 'two'
+
+
+@pytest.mark.parametrize('opening, rule', [
+    ('Was sind Ihre Stärken?', 'mit Sie an'), ('Wo sehen Sie sich?', 'mit Sie an'),
+    ('Was machst du, wenn sie blüht?', 'mit du an'),
+])
+def test_follow_up_keeps_the_address_of_the_opening(opening, rule):
+    chat = Chat('Warum?')
+    entries = [{'role': 'partner', 'text': opening}, {'role': 'learner', 'text': 'Ihre Blüten.'}]
+    coach.discussion_reply(chat, **dict(TOPIC, language='de'), entries=entries)
+    assert rule in chat.calls[0][1][0]['content']
+
+
 @pytest.mark.parametrize('good', [
     'Can you explain when RAG vs fine-tuning should be chosen for knowledge versus behavior?',
     'Können Sie mir bitte den Alltag in Deutschland erklären?',
@@ -141,13 +188,14 @@ def test_partner_question_guard_accepts_real_question_shapes(good):
 def test_invalid_json_or_schema_names_the_cause_without_quoting_model_output(raw):
     with pytest.raises(coach.CoachUnavailable) as caught:
         coach.discussion_notes(Chat(raw, ' '), **TOPIC, entries=ENTRIES)
-    assert str(caught.value) == 'one failed (InvalidReply); two failed (EmptyReply)'
+    assert str(caught.value) == ('The main AI gave an unusable answer. '
+                                 'The backup AI gave an unusable answer.')
 
 
 def test_reply_includes_reference_and_learner_but_no_notices():
     chat = Chat(TimeoutError('private'), 'What about finches?')
     reply = coach.discussion_reply(chat, **TOPIC, entries=ENTRIES)
-    assert 'one' in reply.notice and 'TimeoutError' in reply.notice and 'private' not in reply.notice
+    assert 'took too long' in reply.notice and 'private' not in reply.notice
     messages = str(chat.calls[-1][1])
     assert 'internal' not in messages and 'Birds eats' in messages and TOPIC['body'] in messages
 
