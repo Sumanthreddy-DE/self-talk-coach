@@ -3,7 +3,7 @@
 import json
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
@@ -46,11 +46,8 @@ class Prompt:
     topics: dict[str, str]  # the topic id shown in each language
     texts: dict[str, str]  # one or both languages
     phrase: bool = False
-
-    def record(self) -> dict:
-        language, text = next(iter(self.texts.items()))
-        return {"id": self.id, "topic_id": self.topics[language], "text": text,
-                "language": language, "texts": self.texts}
+    answers: dict[str, str] = field(default_factory=dict)  # what to say, by language
+    drafts: tuple[str, ...] = ()  # languages whose answer comes from the private answer file
 
 
 def _own(topics: dict[str, str], found: dict[str, list[Question]], phrase: bool) -> Iterator[Prompt]:

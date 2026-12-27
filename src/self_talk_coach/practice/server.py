@@ -10,10 +10,12 @@ from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
+from uuid import uuid4
 
 import uvicorn
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ValidationError
 
@@ -23,6 +25,7 @@ from self_talk_coach.conversation.stt import DeepgramTranscriber
 from self_talk_coach.conversation.tts import EdgeVoice
 
 from . import coach
+from .answers import add_answers, load_answers
 from .config import PracticeConfig
 from .corpus import load_corpus
 from .questions import Prompt, Translations, build_prompts, load_asks
@@ -52,6 +55,12 @@ class Start(BaseModel):
 
 class Text(BaseModel):
     text: str
+
+
+class Rated(BaseModel):
+    """How close the learner says the answer was. Questions rated "again" come back more often."""
+
+    rating: Literal["again", "almost", "good"]
 
 
 async def _upload(request: Request) -> tuple[bytes, str]:
@@ -99,6 +108,14 @@ def _reason(step: str, exc: Exception) -> str:
     return f"{step} failed ({type(exc).__name__})"
 
 
+@contextmanager
+def _known_attempt() -> Iterator[None]:
+    try:
+        yield
+    except (FileNotFoundError, KeyError):
+        raise HTTPException(404, "Unknown answer") from None
+
+
 class _Practice:
     def __init__(self, config: PracticeConfig, deps: WebDeps) -> None:
         self.config = config
@@ -124,10 +141,12 @@ class _Practice:
         self.corpus = load_corpus(self.config.roots, self.config.skip, topic_map.hide)
         self.layout = arrange(self.corpus, topic_map, problem)
         asks, broken = load_asks(self.config.questions)
-        self.prompts, unmatched = build_prompts(self.corpus, self.layout, asks)
+        prompts, unmatched = build_prompts(self.corpus, self.layout, asks)
+        written, unread = load_answers(self.config.answers)
+        self.prompts, unasked = add_answers(self.corpus, prompts, written)
         self.translations = Translations(self.config.translations)
-        self.problems = (*self.layout.problems, *unmatched,
-                         *(p for p in (broken, self.translations.problem) if p))
+        self.problems = (*self.layout.problems, *unmatched, *unasked,
+                         *(p for p in (broken, unread, self.translations.problem) if p))
 
     def questions(self, topic_id: str | None = None) -> list[Prompt]:
         """What can be asked, in one topic or in all. Phrases are only listed."""
@@ -148,29 +167,43 @@ class _Practice:
         self.translations.add(language, original, reply.text)
         return reply.text, reply.notice
 
-    def day(self, day: date) -> dict:
-        try:
-            return self.store.daily(day, {p.id: p.record() for p in self.questions()})
-        except ValueError:
-            raise HTTPException(404, "No daily question available. Check the topic files.") from None
-
-    def answer(self, language: Language, upload: Upload, day: date | None = None) -> dict:
-        today = self.deps.today()
-        if day is not None and day != today:
-            raise HTTPException(409, "The day changed. Open Today again before answering.")
-        question = self.day(today)["question"]
-        asked = self.translations.complete(_texts(question)).get(language, question["text"])
+    def answer(self, question_id: str, language: Language, upload: Upload) -> dict:
+        """Save the answer first. No AI runs here, so the comparison appears at once."""
+        prompt = next((p for p in self.questions() if p.id == question_id), None)
+        if prompt is None:
+            raise HTTPException(404, "Unknown question. Reload the files.")
         kind, text = _input(upload, self.deps, language)
-        attempt = {"time": self.deps.now().isoformat(), "language": language, "input": kind, "answer": text}
+        attempt = {
+            "id": uuid4().hex, "time": self.deps.now().isoformat(), "language": language,
+            "input": kind, "answer": text,
+            "question": {"id": prompt.id, "topics": prompt.topics,
+                         "texts": self.translations.complete(prompt.texts)},
+            "expected": prompt.answers.get(language), "draft": language in prompt.drafts, "rating": None,
+        }
+        day = self.deps.today()
+        self.store.add_attempt(day, attempt)
+        return {**attempt, "day": day.isoformat()}
+
+    def rate(self, day: date, id: str, rated: Rated) -> dict:
+        with _known_attempt():
+            return self.store.update_attempt(day, id, {"rating": rated.rating})
+
+    def improve(self, day: date, id: str) -> dict:
+        with _known_attempt():
+            attempt = self.store.find_attempt(day, id)
+        texts, language = attempt["question"]["texts"], attempt["language"]
         try:
-            result = coach.improve_answer(self.report, models=self.report_models,
-                                          question=asked, answer=text, language=language)
-            attempt.update(asdict(result))
+            result = coach.improve_answer(
+                self.report, models=self.report_models, answer=attempt["answer"], language=language,
+                question=texts.get(language) or next(iter(texts.values())))
         except coach.CoachUnavailable as exc:
-            attempt.update(improved=None, changes=[], dropped=0, model=self.config.report_model,
-                           notice=_reason("Improvement", exc))
-        self.store.add_attempt(today, attempt)
-        return attempt
+            raise HTTPException(503, _reason("Improvement", exc)) from None
+        return self.store.update_attempt(day, id, asdict(result))
+
+    def ratings(self) -> dict[str, str]:
+        """The last rating by question text: ids can move when the files change, the text stays."""
+        return {text: attempt["rating"] for attempt in self.store.attempts() if attempt.get("rating")
+                for text in attempt["question"]["texts"].values()}
 
     @contextmanager
     def exclusive(self, sid: str | None = None) -> Iterator[None]:
@@ -308,14 +341,13 @@ class _Practice:
         return Response(audio, media_type="audio/mpeg")
 
 
-def _texts(question: dict) -> dict[str, str]:
-    """Records from before 2026-12-27 hold one language."""
-    return question.get("texts") or {question["language"]: question["text"]}
-
-
 def _index(practice: _Practice) -> dict:
     corpus = practice.corpus
-    prompts = [{**asdict(p), "texts": practice.translations.complete(p.texts)} for p in practice.prompts]
+    ratings = practice.ratings()
+    prompts = []
+    for p in practice.prompts:
+        rating = next((ratings[text] for text in p.texts.values() if text in ratings), None)
+        prompts.append({**asdict(p), "texts": practice.translations.complete(p.texts), "rating": rating})
     topics = Counter(t.file for t in corpus.topics)
     source = {t.id: t.file for t in corpus.topics}
     questions = Counter(source[q.topic_id] for q in corpus.questions)
@@ -336,26 +368,6 @@ def _browse(app: FastAPI, practice: _Practice) -> None:
             practice.load_topics()
         return _index(practice)
 
-    @app.get("/api/random")
-    def random_question(language: Language = "en") -> dict:
-        prompts = practice.questions()
-        if not prompts:
-            raise HTTPException(404, "No questions found")
-        # A draw never waits for a translation while questions in this language are left.
-        ready = [p for p in prompts if language in practice.translations.complete(p.texts)]
-        prompt = random.choice(ready or prompts)
-        text, notice = practice.wording(prompt.texts, language)
-        return {"question": {"id": prompt.id, "topic_id": prompt.topics[language], "text": text},
-                "notice": notice}
-
-    @app.get("/api/daily")
-    def daily(language: Language | None = None) -> dict:
-        record = practice.day(practice.deps.today())
-        if language:
-            prompt, notice = practice.wording(_texts(record["question"]), language)
-            record.update(prompt=prompt, notice=notice)
-        return record
-
     @app.get("/api/history/{day}")
     def past(day: date) -> dict:
         try:
@@ -366,6 +378,7 @@ def _browse(app: FastAPI, practice: _Practice) -> None:
 
 def create_app(config: PracticeConfig, deps: WebDeps) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(GZipMiddleware)
     practice = _Practice(config, deps)
 
     @app.middleware("http")
@@ -382,7 +395,9 @@ def create_app(config: PracticeConfig, deps: WebDeps) -> FastAPI:
         return JSONResponse({"detail": "Invalid practice request"}, status_code=422)
 
     _browse(app, practice)
-    app.post("/api/daily/answer")(practice.answer)
+    app.post("/api/answers")(practice.answer)
+    app.post("/api/answers/{day}/{id}/rating")(practice.rate)
+    app.post("/api/answers/{day}/{id}/improve")(practice.improve)
     app.get("/api/history")(practice.store.history)
     app.post("/api/discussions")(practice.start)
     app.post("/api/discussions/{sid}/turn")(practice.turn)

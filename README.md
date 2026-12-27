@@ -229,13 +229,18 @@ Open the private HTTPS proxy URL in your browser. The microphone requires a
 secure context and a browser that records Opus in WebM. The app has no login;
 restrict access to your own devices.
 
-**Topics** shows areas, groups and Markdown `##` sections, all closed at first, plus
-the excluded files. Reload after editing the folders or the private files below, draw a
-random question, or choose a question to discuss. The page shows one language at a time.
-**Today** freezes one question per server day. Choose English or German, type
-an answer or press Record (Space) to start and again to send. Each attempt gets
-its own rewrite and checked changes. In **Discussion**, the language locks when
-you start. Stop to request notes; reopen the transcript or a past day in **History**.
+The page shows one language at a time; the DE/EN switch changes it everywhere.
+
+- **Topics** is for reading: areas, groups, sections, and each question with its stored
+  answer. All closed at first. Reload after editing the folders or the private files below.
+- **Today** is for practice. Pick a topic and get a random question from it. Type an answer
+  or press Record (Space) to start and again to send. The answer is saved at once and shown
+  next to the stored one; you compare them and mark it "Not yet", "Almost" or "Got it".
+  Questions marked "Not yet" come back most often. No AI is involved, except when you
+  press "Improve my text with AI".
+- **Discussion** is a talk with the AI partner. The language locks when you start. Stop to
+  request notes.
+- **History** reopens past answers and discussions.
 
 **Topic map.** `data/practice/topic-map.toml` is optional and private. It sorts topics
 into areas and groups, and hides what you don't want to practise. A topic is written as
@@ -263,9 +268,14 @@ de = "Garden/fragen.md"         # that starts each heading (`## 1.2 ...`)
 en = "Garden/questions.md"
 
 [[area.group]]                  # sentences to use, not questions: open for discussion,
-name = "Useful sentences"       # never drawn by Today or Random
+name = "Useful sentences"       # never drawn by Today
 phrases = true
 topics = ["Garden/phrases.md#At the shop"]
+
+[[area.group]]                  # hard questions: Today asks them only when you pick this
+name = "Deep questions"         # group, not in "All topics"
+extra = true
+topics = ["Garden/beds.md#Soil chemistry"]
 ```
 
 Topics missing from the map appear under "Not sorted yet". The page also says when the
@@ -281,6 +291,18 @@ questions found in that section. Repeat a topic to give it several questions:
 topic = "Garden/beds.md#Soil"
 de = "Wie bereiten Sie den Boden vor?"
 en = "How do you prepare the soil?"
+```
+
+**Answers.** The page reads an answer from the Markdown where it can: the text of a
+section with a single question, a quote under `**DE**` or `**EN**`, or `> Answer:` below a numbered
+question. `data/practice/answers.toml` (optional, private) fills the gaps and wins over the files; its answers
+are marked on the page as written by Claude. `question` is the exact text in either language:
+
+```toml
+[[answer]]
+question = "How do you prepare the soil?"
+de = "Ich lockere die Erde und gebe Kompost dazu."
+en = "I loosen the earth and add compost."
 ```
 
 A discussion opens with the question you chose; the AI writes the opening only for a

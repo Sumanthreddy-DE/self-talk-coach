@@ -45,6 +45,10 @@ class PracticeConfig:
         return self.data_dir / "questions.toml"
 
     @property
+    def answers(self) -> Path:
+        return self.data_dir / "answers.toml"
+
+    @property
     def translations(self) -> Path:
         return self.data_dir / "translations.json"
 

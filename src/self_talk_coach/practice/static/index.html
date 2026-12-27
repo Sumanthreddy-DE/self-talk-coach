@@ -2,96 +2,114 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Practice · Self-talk coach</title>
 <style>
-  :root { --ink:#192f32; --sea:#116454; --mint:#dff1e8; --line:#d5dfd9; --muted:#526965;
-    color:var(--ink); background:#f5f6f1; font:16px/1.55 system-ui,sans-serif; }
+  :root { --ink:#f4ebdb; --muted:#b0a695; --accent:#e08a5f; --line:#ffffff24; --card:#ffffff0d; --serif:Georgia,"Times New Roman",serif;
+    color-scheme:dark; color:var(--ink); background:#0d0c0b; font:16px/1.55 system-ui,sans-serif }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
-  body { max-width:920px; margin:auto; padding:clamp(12px,4vw,42px); overflow-wrap:anywhere }
-  header,nav,.row,form { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap }
-  header { justify-content:space-between; margin-bottom:1.5rem }
-  header strong { font-size:1.2rem; letter-spacing:-.04em }
-  svg { vertical-align:middle; margin-right:.5rem }
-  nav { border-bottom:1px solid var(--line); gap:0; margin-bottom:1.4rem }
-  button,select,textarea,input { font:inherit; color:inherit; background:white; padding:.55rem .9rem;
-    border:1px solid var(--line); border-radius:.65rem; max-width:100%; min-width:0 }
+  body { max-width:980px; min-height:100vh; margin:auto; padding:clamp(12px,3vw,28px); overflow-wrap:anywhere }
+  body::before { content:""; position:fixed; inset:0; z-index:-1; background:
+    radial-gradient(50% 60% at 0% 25%,#5a301d80,transparent), radial-gradient(45% 55% at 100% 30%,#1f463880,transparent),
+    radial-gradient(60% 45% at 50% 105%,#1f345c80,transparent) }
+  header,nav,.row,form { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap }
+  header { justify-content:space-between; margin-bottom:1.6rem }
+  header strong { font:normal 1.35rem var(--serif) }
+  button,select,textarea,input { font:inherit; color:inherit; background:var(--card); padding:.55rem 1.1rem;
+    border:1px solid var(--line); border-radius:2rem; max-width:100%; min-width:0 }
+  textarea { border-radius:1rem; flex:1 0 100%; resize:vertical }
+  option,optgroup { background:#1c1917; color:var(--ink) }
+  ::placeholder { color:var(--muted); opacity:1 }
   button,select,summary { cursor:pointer }
-  button { font-weight:600 }
-  button:hover:not(:disabled),summary:hover { background:var(--mint); color:var(--sea) }
+  button:hover:not(:disabled) { border-color:var(--accent) }
+  summary:hover { color:var(--accent) }
   button:disabled { cursor:default; opacity:.5 }
-  :focus-visible { outline:3px solid #d08d31; outline-offset:2px }
-  nav button { background:none; border:0; border-bottom:3px solid transparent; border-radius:0;
-    flex:1; padding:.7rem .15rem; font-size:clamp(.8rem,3.7vw,1rem) }
-  nav [aria-current] { color:var(--sea); border-color:var(--sea) }
-  .primary { color:white; border-color:var(--sea); background:var(--sea) }
-  .stop,button[aria-pressed=true] { color:white; background:#9d392f }
-  h1,h2,h3,p { margin:.45rem 0 1rem }
-  h1 { font:normal clamp(1.7rem,5vw,2.4rem)/1.2 Georgia,serif; letter-spacing:-.03em }
-  h2 { font-size:1.15rem }
-  h3,.label { font-size:.78rem; text-transform:uppercase; letter-spacing:.1em; color:var(--sea) }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+  nav,.switch { gap:0; border:1px solid var(--line); border-radius:2rem; padding:.2rem; background:var(--card) }
+  nav button,.switch button { border:0; background:none; padding:.4rem .95rem; color:var(--muted) }
+  nav [aria-current],.switch [aria-pressed=true] { background:var(--ink); color:#171412 }
+  .switch { display:inline-flex }
+  .primary { color:#1a0f09; border-color:var(--accent); background:var(--accent); font-weight:650 }
+  .stop,#record[aria-pressed=true] { color:#fff; background:#a83c2e; border-color:#a83c2e }
+  h1,h2,h3,p { margin:.4rem 0 .9rem }
+  h1 { font:normal clamp(1.6rem,4.5vw,2.3rem)/1.2 var(--serif) }
+  h2 { font-size:1.1rem }
+  h3,.label { font-size:.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.14em; color:var(--accent) }
   small,.muted { color:var(--muted) }
-  article,details,form { background:white; border:1px solid var(--line); border-radius:1rem;
-    padding:clamp(.85rem,3vw,1.4rem); margin:.8rem 0 }
+  article,details,form { background:var(--card); border:1px solid var(--line); border-radius:1.2rem;
+    padding:clamp(.85rem,2.5vw,1.3rem); margin:.8rem 0 }
   summary { font-weight:600 }
-  #catalog details details { margin:.6rem 0 0; padding:.75rem 1rem; background:#f5f6f1 }
-  #catalog details details details { background:white }
-  #catalog summary small { font-weight:400 }
-  #catalog summary + button { margin-top:.6rem }
-  .switch { display:inline-flex; margin:.8rem 0 .2rem }
-  .switch button { border-radius:0; min-width:3.4rem; padding:.45rem .8rem }
-  .switch button:first-child { border-radius:.65rem 0 0 .65rem; border-right:0 }
-  .switch button:last-child { border-radius:0 .65rem .65rem 0 }
-  .switch button[aria-pressed=true],.switch button[aria-pressed=true]:hover { background:var(--sea); border-color:var(--sea); color:#fff }
-  .prompt { background:#e2efe6; border:0; padding:clamp(1rem,4vw,2rem) }
+  summary small { font-weight:400 }
+  #catalog details details { margin:.55rem 0 0; padding:.7rem 1rem; background:#0000002e }
+  #catalog summary + button { margin-top:.7rem }
+  .answer { white-space:pre-wrap; max-width:68ch }
+  .again,.almost,.good { font-size:.8rem; font-weight:600; white-space:nowrap }
+  .again { color:#ff9c86 } .almost { color:#f0c674 } .good { color:#93d3a2 }
+  #stage { text-align:center; display:grid; justify-items:center; align-content:center; gap:1rem; padding:clamp(1rem,5vh,3.2rem) 0 }
+  #stage.small { padding:.6rem 0 }
+  #question { font-size:clamp(1.75rem,5.2vw,3.3rem); line-height:1.18; max-width:21em; margin:0; text-wrap:balance }
+  .small #question { font-size:clamp(1.3rem,3.4vw,1.9rem) }
+  #stage .row { justify-content:center }
+  #scope { text-overflow:ellipsis }
+  .compare { display:grid; grid-template-columns:1fr 1fr; gap:.9rem; align-items:start }
+  .compare article { margin:0 }
+  article > :last-child { margin-bottom:0 }
+  .real { border-color:var(--accent) }
+  #rate { text-align:center; margin:1.2rem 0 } #rate .row { justify-content:center; margin-bottom:1rem }
+  #rate [aria-pressed=true] { background:var(--ink); color:#171412 }
   .stretch { flex:1; min-width:8rem }
   .list { display:grid; gap:.55rem; margin:1rem 0 }
-  .list button { text-align:left; font-weight:500 }
+  .list button { text-align:left; border-radius:1rem }
   ul { padding-left:1.3rem }
   .log { padding:0; list-style:none; display:grid; gap:.65rem }
   .log li { white-space:pre-wrap; padding:.85rem 1rem; max-width:88%; border-radius:1rem;
-    background:white; border:1px solid var(--line); justify-self:start }
-  .log li.learner { background:var(--mint); justify-self:end }
-  .log li.notice, .notice, [role=alert]:not(:empty) { padding:.65rem; background:#fff0d8;
-    color:#7d371b; border-radius:.6rem; margin:.55rem 0; max-width:100% }
+    background:var(--card); border:1px solid var(--line); justify-self:start }
+  .log li.learner { background:#e08a5f2e; justify-self:end }
+  .log li.notice, .notice, [role=alert]:not(:empty) { padding:.65rem .9rem; background:#4a2a12; border:1px solid #8a5426;
+    color:#ffdcb0; border-radius:.8rem; margin:.55rem 0; max-width:100% }
   .log small { display:block; font-weight:650 }
   audio { display:block; max-width:100%; height:38px; margin-top:.6rem }
-  #status:not(:empty) { color:var(--sea); padding:.4rem 0 }
-  #status:empty, [role=alert]:empty { display:none }
-  textarea { flex:1 0 100%; resize:vertical }
-  form { position:sticky; bottom:.4rem; box-shadow:0 .25rem 1.25rem #1834270a }
-  #notes,.answer { white-space:pre-wrap }
-  #notes:empty { display:none }
+  #status:not(:empty) { color:var(--accent); padding:.4rem 0; text-align:center }
+  #status:empty, [role=alert]:empty, #notes:empty { display:none }
+  form { position:sticky; bottom:.5rem; background:#191614; box-shadow:0 .5rem 2rem #000a }
+  #notes { white-space:pre-wrap }
   #stop,#send { margin-left:auto }
-  @media(max-width:480px) { body { font-size:.95rem } header { margin-bottom:.8rem }
-    nav button { padding-left:0; padding-right:0; font-size:.82rem } #topics .row { margin-bottom:.7rem }
-    #catalog details details { padding:.7rem .75rem }
-    header strong { font-size:1rem } form small { display:none } .log li { max-width:100% } }
+  @media(max-width:640px) { .compare { grid-template-columns:1fr } }
+  @media(max-width:480px) { header { margin-bottom:1rem } nav { order:3; flex:1 0 100% }
+    nav button { flex:1; padding:.4rem .1rem; font-size:.9rem } #scope { width:100% }
+    #catalog details details { padding:.65rem .75rem } form small { display:none } .log li { max-width:100% } }
 </style>
 <header>
-  <strong><svg aria-hidden="true" width="33" height="33" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#116454"/><path stroke="white" stroke-linecap="round" stroke-width="2.5" d="M8 14v4m5-9v14m6-11v8m5-6v4"/></svg>Self-talk coach</strong>
-  <select id="language" aria-label="Practice language"><option value="en">English</option><option value="de">Deutsch</option></select>
+  <strong>Self-talk coach</strong>
+  <nav aria-label="Practice">
+    <button data-view="topics">Topics</button><button data-view="today">Today</button>
+    <button data-view="discussion">Discussion</button><button data-view="history">History</button>
+  </nav>
+  <div class="switch" id="language" role="group" aria-label="Language">
+    <button data-lang="de">DE</button><button data-lang="en">EN</button></div>
 </header>
-<nav aria-label="Practice">
-  <button data-view="topics">Topics</button><button data-view="today">Today</button>
-  <button data-view="discussion">Discussion</button><button data-view="history">History</button>
-</nav>
 <main>
   <div id="error" role="alert"></div><div id="status" role="status"></div>
-  <section id="topics">
-    <div class="row"><h1 class="stretch">Explore topics</h1><button id="reload">Reload files</button>
-      <button class="primary" id="random">Random question</button></div>
-    <article class="prompt" id="draw" hidden></article>
-    <div class="row"><input type="search" class="stretch" id="search" placeholder="Search topics and questions" aria-label="Search topics and questions"><small id="count"></small></div>
+  <section id="topics" hidden>
+    <div class="row"><h1 class="stretch">Read the questions and answers</h1><button id="reload">Reload files</button></div>
+    <div class="row"><input type="search" class="stretch" id="search" placeholder="Search questions" aria-label="Search questions"><small id="count"></small></div>
     <div id="problems" class="notice" hidden></div>
     <div id="catalog"></div><details><summary id="fileCount">Source files</summary><div id="files"></div></details>
   </section>
-  <section id="today" hidden>
-    <article class="prompt"><strong class="label" id="date"></strong><h1 id="question"></h1><div id="dayNotice"></div></article>
-    <div id="attempts"></div>
+  <section id="today">
+    <div id="stage">
+      <select id="scope" aria-label="Topic to practise"></select>
+      <div class="label" id="tag">Your question</div>
+      <h1 id="question"></h1>
+      <div class="row" id="tools"><button class="primary" id="spin">Spin again</button>
+        <button id="timer">Start 1 min timer</button><button id="peek">Show the answer</button></div>
+      <small id="progress"></small>
+    </div>
+    <div id="result"></div>
   </section>
   <section id="discussion" hidden>
-    <div id="setup"><h1>Discuss a topic</h1><p>Explain it in your own words. Your partner will ask one question at a time.</p>
+    <div id="setup"><h1>Discuss a topic</h1><p>Explain it in your own words. Your AI partner asks one question at a time. Each reply takes about 10 to 25 seconds.</p>
       <h2 id="chosen"></h2>
       <div class="row"><select class="stretch" id="topic" aria-label="Discussion topic"></select>
         <select class="stretch" id="ask" aria-label="Question to discuss"></select><button class="primary" id="start">Start discussion</button></div></div>
@@ -104,11 +122,11 @@
     </div>
   </section>
   <section id="history" hidden>
-    <h1>Practice history</h1><h2>Daily questions</h2><div class="list" id="days"></div>
+    <h1>Practice history</h1><h2>Your answers</h2><div class="list" id="days"></div>
     <div id="past"></div><h2>Discussions</h2><div class="list" id="sessions"></div>
   </section>
   <form id="composer" hidden>
-    <textarea id="text" rows="2" aria-label="Your answer" placeholder="Type an answer, or record your voice…"></textarea>
+    <textarea id="text" rows="2" aria-label="Your answer" placeholder="Type your answer, or record your voice…"></textarea>
     <button type="button" id="record" aria-pressed="false">● Record</button><small>or press Space</small>
     <button class="primary" id="send">Send text</button>
   </form>
@@ -118,18 +136,23 @@
 const $ = id => document.getElementById(id);
 const tabs = document.querySelectorAll('nav button');
 const mime = 'audio/webm;codecs=opus';
-let view = 'topics', corpus, drawn, day, sid, active = false, busy = false, recorder, player;
+const memory = {  // a private browser window can refuse to store
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key,value); } catch { /* only the default is lost */ } },
+};
+let view = 'today', language = memory.get('language') === 'de' ? 'de' : 'en', corpus, sid, active = false, busy = false, recorder, player;
+let current = null, saved = null, peeking = false, recent = [], countdown = null;  // the Today question
 const drafts = {today:'', discussion:''};
-const lang = () => $('language').value;
+const lang = () => language;
 const endpoint = () => `/api/discussions/${sid}`;
 function node(tag, text, cls = '') {
   const el = document.createElement(tag);
   el.className = cls; el.textContent = text;
   return el;
 }
-function action(text, fn) {
-  const button = node('button', text);
-  button.onclick = () => run(fn);
+function action(text, fn, cls = '', status = '') {
+  const button = node('button',text,cls);
+  button.onclick = () => run(fn,status);
   return button;
 }
 function alertUser(reason) {
@@ -154,9 +177,13 @@ function controls() {
   $('record').disabled = busy;
   $('record').textContent = recording ? '■ Stop & send' : '● Record';
   $('record').setAttribute('aria-pressed', recording);
-  $('language').disabled ||= view === 'discussion' && active;
+  for (const b of $('language').children) {
+    b.disabled ||= view === 'discussion' && active;
+    b.setAttribute('aria-pressed',b.dataset.lang === lang());
+  }
   $('start').disabled ||= !$('topic').value;
-  $('composer').hidden = !(view === 'today' && day || view === 'discussion' && active);
+  $('timer').disabled = busy;  // it keeps running while you speak
+  $('composer').hidden = !(view === 'today' && current && !saved || view === 'discussion' && active);
 }
 async function run(fn, status = '') {
   if (busy || recorder) return;
@@ -167,7 +194,7 @@ async function run(fn, status = '') {
 }
 function show(name) {
   if (view in drafts) drafts[view] = $('text').value;
-  player?.pause(); view = name; $('text').value = drafts[name] || '';
+  player?.pause(); quiet(); view = name; $('text').value = drafts[name] || '';
   for (const tab of tabs) {
     const selected = tab.dataset.view === name;
     $(tab.dataset.view).hidden = !selected;
@@ -196,31 +223,15 @@ function fold(key, name, count, open) {
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const shownId = entry => entry[lang()];
-const paired = entry => entry.de !== entry.en;
 const inLanguage = texts => texts[lang()] || Object.values(texts)[0];
 const asked = id => (corpus.prompts.get(id) || []).filter(p => !p.phrase);
 function topicName(id) {  // a topic with one question is shown as that question
   const {title} = corpus.byId.get(id), qs = asked(id);
   return qs.length === 1 ? (title.includes('★') ? '★ ' : '') + inLanguage(qs[0].texts) : title;
 }
-function languageSwitch() {
-  const box = node('div','','switch');
-  box.setAttribute('role','group'); box.setAttribute('aria-label','Question language');
-  for (const code of ['de','en']) {
-    const button = node('button',code.toUpperCase());
-    button.setAttribute('aria-pressed',lang() === code);
-    button.onclick = () => {
-      if (busy || recorder) return;
-      setLanguage(code);
-      document.querySelector('.switch [aria-pressed=true]').focus();
-    };
-    box.append(button);
-  }
-  return box;
-}
 function setLanguage(code) {
-  $('language').value = code;
-  if (corpus) { topicOptions(); catalog(); draw(); }
+  language = code;
+  if (corpus) { topicOptions(); scopeOptions(); catalog(); renderToday(); }
 }
 function topicOptions() {
   const before = $('topic').value, list = [];
@@ -249,30 +260,172 @@ function showChosen() {  // a narrow select cuts long questions off
   const qs = asked($('topic').value), one = qs.length === 1 ? qs[0] : qs.find(p => p.id === $('ask').value);
   $('chosen').textContent = one ? inLanguage(one.texts) : '';
 }
-function draw() {
-  $('draw').hidden = !drawn;
-  if (!drawn) return;
-  const {prompt, notice} = drawn;
-  $('draw').replaceChildren(node('h2',inLanguage(prompt.texts)),
-    action('Discuss this question', () => choose(prompt.topics[lang()],prompt.id)));
-  if (notice) $('draw').append(node('div',notice,'notice'));
-}
-function topicCard(entry, query) {
-  const t = corpus.byId.get(shownId(entry)), all = corpus.prompts.get(t.id) || [], qs = asked(t.id);
-  const translated = all.length ? all.every(p => p.texts[lang()]) : t.language === lang();
-  const card = fold(entry.en,topicName(t.id),[qs.length > 1 && plural(qs.length,'question'),
-    !translated && t.language.toUpperCase()].filter(Boolean).join(' · '),
-    query && all.length > 1 && all.some(p => inLanguage(p.texts).toLowerCase().includes(query)));
-  if (qs.length > 1) {
-    const items = node('div','','list');
-    items.append(...qs.map(p => action(inLanguage(p.texts), () => choose(t.id,p.id))));
-    card.append(node('p','Choose a question to discuss.','muted'),items);
-    return card;
+const areaKey = area => area.name;
+const groupKey = (area, group) => `${area.name}/${group.name.en}`;
+const topicKey = (area, group, entry) => `${groupKey(area,group)}/${entry.en}`;
+const promptsOf = group => group.topics.flatMap(entry => asked(entry.en));
+const ratingNames = {again:'Not yet', almost:'Almost', good:'Got it'};
+function scopeOptions() {  // every choice holds the questions to draw from
+  const all = [], options = [];
+  corpus.scopes = new Map([['*',all]]);
+  const add = (key, label, prompts) => { corpus.scopes.set(key,prompts); return new Option(`${label} (${prompts.length})`,key); };
+  for (const area of corpus.areas) {
+    const groups = area.groups.filter(g => promptsOf(g).length);
+    if (!groups.length) continue;
+    const box = document.createElement('optgroup'), normal = groups.filter(g => !g.extra).flatMap(promptsOf);
+    box.label = area.name; all.push(...normal);
+    if (groups.length > 1 && normal.length) box.append(add(areaKey(area),`${area.name}: all`,normal));
+    for (const g of groups) {
+      box.append(add(groupKey(area,g),g.name[lang()],promptsOf(g)));
+      if (g.topics.length > 1) for (const entry of g.topics) {
+        const qs = asked(entry.en);
+        if (qs.length > 2) box.append(add(topicKey(area,g,entry),`\u00a0\u00a0· ${topicName(shownId(entry))}`,qs));
+      }
+    }
+    options.push(box);
   }
-  if (qs.length && !t.title.includes(inLanguage(qs[0].texts))) card.append(node('p',`Reference: ${t.title}`,'muted'));
-  else if (all.length) { const items = node('ul',''); all.forEach(p => items.append(node('li',inLanguage(p.texts)))); card.append(items); }
-  card.append(action(qs.length ? 'Discuss this question' : 'Discuss topic', () => choose(t.id)));
+  const before = $('scope').value || memory.get('scope');
+  $('scope').replaceChildren(new Option(`All topics (${all.length})`,'*'),...options);
+  $('scope').value = corpus.scopes.has(before) ? before : '*';
+}
+function setScope(key) {
+  if (!corpus.scopes.has(key)) return;
+  $('scope').value = key; memory.set('scope',key);
+}
+function pick() {  // questions you missed come back more often, known ones rarely
+  const pool = corpus.scopes.get($('scope').value) || [];
+  const skip = recent.slice(-Math.min(5,pool.length - 1) || recent.length);
+  const fresh = pool.filter(p => !skip.includes(p.id));
+  const weight = p => ({again:4, almost:2, good:.5})[p.rating] || 2;
+  let left = Math.random() * fresh.reduce((sum,p) => sum + weight(p),0);
+  return fresh.find(p => (left -= weight(p)) < 0) || fresh[0] || pool[0] || null;
+}
+function ask(prompt) {
+  current = prompt; saved = null; peeking = false;
+  if (prompt) recent = [...recent.filter(id => id !== prompt.id),prompt.id].slice(-5);
+  stopTimer(); quiet(); renderToday(); controls();
+}
+function quiet() { window.speechSynthesis?.cancel(); }
+function listen(text, code) {
+  if (!window.speechSynthesis) { alertUser('This browser cannot read text aloud.'); return; }
+  if (speechSynthesis.speaking) { quiet(); return; }
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = code === 'de' ? 'de-DE' : 'en-GB';
+  speech.rate = .95;
+  speech.onerror = e => { if (!['canceled','interrupted'].includes(e.error)) alertUser('Reading aloud failed on this device.'); };
+  speechSynthesis.speak(speech);
+}
+function realAnswer(answers, isDraft, code) {
+  const shown = answers[code] ? code : Object.keys(answers)[0];
+  const card = node('article','','real');
+  card.append(node('h3',shown && isDraft(shown) ? 'Suggested answer' : 'The real answer'));
+  if (!shown) { card.append(node('p','There is no answer for this question yet.','muted')); return card; }
+  if (shown !== code) card.append(node('p',`Only in ${shown === 'de' ? 'German' : 'English'} so far.`,'muted'));
+  const text = node('p',answers[shown],'answer');
+  text.lang = shown;
+  const hear = node('button','Listen');
+  hear.onclick = () => listen(answers[shown],shown);
+  card.append(text,hear);
+  if (isDraft(shown)) card.append(node('p','Written by Claude. Check it before you use it.','muted'));
   return card;
+}
+const promptAnswer = p => realAnswer(p.answers,code => p.drafts.includes(code),lang());
+const omitted = n => n ? ` · ${plural(n,'unverified change')} left out` : '';
+function improvement(a) {
+  const box = node('div','');
+  if (a.notice) box.append(node('div',a.notice,'notice'));
+  if (a.improved) {
+    box.append(node('h3','Your text, improved by AI'),node('p',a.improved,'answer'));
+    for (const c of a.changes) box.append(node('div',`${c.you_said} → ${c.better}`),node('p',c.why,'muted'));
+    box.append(node('small',a.model + omitted(a.dropped)));
+  }
+  return box;
+}
+function comparison(a) {
+  const mine = node('article',''), box = node('div','','compare'), text = node('p',a.answer,'answer');
+  text.lang = a.language;
+  mine.append(node('h3','Your answer'),text,improvement(a));
+  if (a === saved && !a.improved) mine.append(action('Improve my text with AI', async () => {
+    const better = await post(`/api/answers/${a.day}/${a.id}/improve`);
+    if (saved === a) { saved = {...better, day:a.day}; renderToday(); }
+  },'','The AI is reading your text…'));
+  box.append(mine);
+  // On Today the switch also changes the real answer; History shows what was compared then.
+  if (a === saved) box.append(promptAnswer(current));
+  else if (a.question) box.append(realAnswer(a.expected ? {[a.language]:a.expected} : {},() => a.draft,a.language));
+  return box;
+}
+function ratingButtons() {
+  const box = node('div',''), row = node('div','','row');
+  box.id = 'rate';
+  for (const [value,name] of Object.entries(ratingNames)) {
+    const button = action(name, async () => {
+      await post(`/api/answers/${saved.day}/${saved.id}/rating`,{rating:value});
+      saved.rating = current.rating = value; catalog(); renderToday();
+    },value);
+    button.setAttribute('aria-pressed',saved.rating === value);
+    row.append(button);
+  }
+  const next = node('div','','row');
+  next.append(action('Next question',() => ask(pick()),'primary'),action('Answer again',() => ask(current)));
+  box.append(node('p','Compare them yourself. How close were you?'),row,next);
+  return box;
+}
+function renderToday() {
+  const pool = corpus?.scopes.get($('scope').value) || [], result = [];
+  $('stage').classList.toggle('small',!!saved);
+  $('tag').hidden = $('tools').hidden = !current;
+  $('tools').hidden ||= !!saved;
+  $('peek').textContent = peeking ? 'Hide the answer' : 'Show the answer';
+  $('question').textContent = current ? inLanguage(current.texts) : 'No questions here. Choose another topic.';
+  const done = pool.filter(p => p.rating).length, missed = pool.filter(p => p.rating === 'again').length;
+  $('progress').textContent = pool.length ? `${done} of ${pool.length} practised` + (missed ? ` · ${missed} to repeat` : '') : '';
+  if (saved) result.push(comparison(saved),ratingButtons());
+  else if (current && peeking) result.push(promptAnswer(current));
+  $('result').replaceChildren(...result);
+}
+function stopTimer() { clearInterval(countdown); countdown = null; $('timer').textContent = 'Start 1 min timer'; }
+$('timer').onclick = () => {
+  if (countdown) { stopTimer(); return; }
+  const end = Date.now() + 60000;
+  const tick = () => {
+    const left = Math.max(0,Math.ceil((end - Date.now()) / 1000));
+    if (!left) { stopTimer(); $('timer').textContent = 'Time is up. Again?'; return; }
+    $('timer').textContent = `0:${String(left % 60).padStart(2,'0')} · Stop timer`;
+    if (left === 60) $('timer').textContent = '1:00 · Stop timer';
+  };
+  countdown = setInterval(tick,250); tick();
+};
+$('spin').onclick = () => { if (!busy && !recorder) ask(pick()); };
+$('peek').onclick = () => { peeking = !peeking; quiet(); renderToday(); };
+$('scope').onchange = () => { setScope($('scope').value); ask(pick()); };
+function practise(prompt, scope) { setScope(scope); show('today'); ask(prompt || pick()); }
+function questionCard(p, scope, star = '') {
+  const card = fold(`q/${p.id}`,star + inLanguage(p.texts),'',false), row = node('div','','row');
+  if (p.rating) card.firstChild.append(' ',node('span',ratingNames[p.rating],p.rating));
+  row.append(action('Practise this question',() => practise(p,scope)),
+    action('Discuss with the AI',() => choose(p.topics[lang()],p.id)));
+  card.append(promptAnswer(p),row);
+  return card;
+}
+function topicCards(area, group, entry, query) {  // no extra click when a level holds only one thing
+  const t = corpus.byId.get(shownId(entry)), all = corpus.prompts.get(t.id) || [], scope = groupKey(area,group);
+  let qs = asked(t.id);
+  if (qs.length === 1) return [questionCard(qs[0],scope,t.title.includes('★') ? '★ ' : '')];
+  if (query && !t.title.toLowerCase().includes(query)) {
+    const hits = qs.filter(p => Object.values(p.texts).join('\n').toLowerCase().includes(query));
+    if (hits.length) qs = hits;
+  }
+  if (qs.length && group.topics.length === 1) return qs.map(p => questionCard(p,scope));
+  const card = fold(entry.en,t.title,qs.length ? plural(qs.length,'question') : '',query && qs.length);
+  if (qs.length) {
+    const own = topicKey(area,group,entry), from = corpus.scopes.has(own) ? own : scope;
+    card.append(...qs.map(p => questionCard(p,from)));
+    return [card];
+  }
+  if (all.length) { const items = node('ul',''); all.forEach(p => items.append(node('li',inLanguage(p.texts)))); card.append(items); }
+  card.append(action('Discuss with the AI',() => choose(t.id)));
+  return [card];
 }
 function catalog() {
   const query = $('search').value.trim().toLowerCase();
@@ -281,35 +434,31 @@ function catalog() {
     return [t.title,t.file,...(corpus.prompts.get(id) || []).flatMap(p => Object.values(p.texts))];
   };
   const found = entry => [entry.de,entry.en].flatMap(text).join('\n').toLowerCase().includes(query);
+  const size = topics => { const n = topics.flatMap(e => asked(e.en)).length; return n ? plural(n,'question') : plural(topics.length,'topic'); };
   const list = document.createDocumentFragment();
-  let matches = 0, total = 0;
   for (const area of corpus.areas) {
-    const all = area.groups.flatMap(g => g.topics).length;
     const groups = area.groups.map(g => ({...g, topics:g.topics.filter(found)})).filter(g => g.topics.length);
-    const hits = groups.flatMap(g => g.topics).length;
-    total += all; matches += hits;
-    if (!hits) continue;
-    const box = fold(area.name,area.name,query ? `${hits} of ${all}` : plural(all,'topic'),query);
-    if (groups.some(g => g.topics.some(paired))) box.append(languageSwitch());
+    if (!groups.length) continue;
+    const box = fold(area.name,area.name,query ? '' : size(groups.flatMap(g => g.topics)),query);
     for (const g of groups) {
-      const group = fold(`${area.name}/${g.name.en}`,g.name[lang()],plural(g.topics.length,'topic'),query);
-      group.append(...g.topics.map(entry => topicCard(entry,query)));
+      const key = groupKey(area,g), group = fold(key,g.name[lang()],query ? '' : size(g.topics),query);
+      if (corpus.scopes.has(key) && !query) group.append(action('Random question from here',() => practise(null,key),'primary'));
+      group.append(...g.topics.flatMap(entry => topicCards(area,g,entry,query)));
       box.append(group);
     }
     list.append(box);
   }
-  $('count').textContent = query ? `${matches} of ${total} topics` : plural(total,'topic');
-  if (!list.childElementCount) list.append(node('p','No matching topics. Check your search or source files.'));
+  $('count').textContent = query ? '' : plural(corpus.areas.flatMap(a => a.groups).flatMap(promptsOf).length,'question');
+  if (!list.childElementCount) list.append(node('p','Nothing found. Check your search or source files.'));
   $('catalog').replaceChildren(list);
 }
 async function loadTopics(reload = false) {
   corpus = await api('/api/topics' + (reload ? '?reload=1' : ''));
-  drawn = null; draw();
   corpus.byId = new Map(corpus.topics.map(t => [t.id,t]));
   const prompts = new Map();
   for (const p of corpus.prompts) for (const id of new Set(Object.values(p.topics))) prompts.set(id,[...(prompts.get(id) || []),p]);
   corpus.prompts = prompts;
-  topicOptions();
+  topicOptions(); scopeOptions();
   $('problems').hidden = !corpus.problems.length;
   $('problems').replaceChildren(node('strong','Check the topic map'),...corpus.problems.map(p => node('div',p)));
   $('fileCount').textContent = `Source files · ${corpus.files.length} included · ${corpus.hidden.length} hidden · ${corpus.skipped.length} skipped`;
@@ -317,38 +466,11 @@ async function loadTopics(reload = false) {
     node('h3','Hidden by the topic map'), ...corpus.hidden.map(f => node('div',f)),
     node('h3','Skipped'), ...corpus.skipped.map(f => node('div',f)));
   catalog();
+  current = corpus.prompts.get(current?.topics.en)?.find(p => p.id === current.id) || null;
+  if (current) renderToday(); else ask(pick());
 }
 $('search').oninput = catalog;
 $('reload').onclick = () => run(() => loadTopics(true),'Reading topic files…');
-$('random').onclick = () => run(async () => {
-  const {question:q, notice} = await api(`/api/random?language=${lang()}`);
-  const prompt = asked(q.topic_id).find(p => p.id === q.id);
-  if (!prompt) throw new Error('The topic files changed. Press Reload files.');
-  if (!notice) prompt.texts[lang()] = q.text;
-  drawn = {prompt, notice}; draw();
-});
-function attempt(a) {
-  const card = node('article','');
-  card.append(node('small',`${a.time.slice(11,16)} · ${a.language.toUpperCase()} · ${a.input}`),
-    node('h3','Your answer'),node('p',a.answer,'answer'));
-  if (a.notice) card.append(node('div',a.notice,'notice'));
-  if (a.improved) {
-    card.append(node('h3','Improved version'),node('p',a.improved,'answer'));
-    if (a.changes.length) card.append(node('h3','Key changes'));
-    for (const c of a.changes) card.append(node('div',`${c.you_said} → ${c.better}`),node('p',c.why,'muted'));
-    card.append(node('small',`${a.model} · ${a.dropped} unverified changes omitted`));
-  }
-  return card;
-}
-async function today() {
-  day = null; $('attempts').replaceChildren(); $('dayNotice').replaceChildren();
-  $('date').textContent = ''; $('question').textContent = 'Daily question';
-  day = await api(`/api/daily?language=${lang()}`);
-  $('date').textContent = day.date + ' · Question of the day';
-  $('question').textContent = day.prompt;
-  if (day.notice) $('dayNotice').append(node('div',day.notice,'notice'));
-  $('attempts').replaceChildren(...day.attempts.reverse().map(attempt));
-}
 function bubble(entry, play = false) {
   const li = node('li','',entry.role);
   li.append(node('small',({learner:'You',partner:'Partner',notice:'Notice'})[entry.role]),entry.text);
@@ -378,7 +500,7 @@ function renderSession(s, play = false) {
       if (line.startsWith('## ')) $('notes').append(node('h2',line.slice(3)));
       else if (line) $('notes').append(node('p',line));
     }
-    $('notes').append(node('small',`${s.dropped} unverified changes omitted`));
+    if (s.dropped) $('notes').append(node('small',omitted(s.dropped).slice(3)));
   }
   if (s.error) alertUser(s.error);
 }
@@ -395,26 +517,33 @@ async function resumeActive() {
 }
 async function loadHistory() {
   const data = await api('/api/history'); $('past').replaceChildren();
-  const text = q => q.texts ? inLanguage(q.texts) : q.text;
-  $('days').replaceChildren(...data.days.map(d => action(`${d.date} · ${text(d.question)} (${d.attempts})`, async () => {
+  $('days').replaceChildren(...data.days.map(d => action(`${d.date} · ${plural(d.attempts,'answer')}`, async () => {
     const old = await api(`/api/history/${d.date}`);
-    $('past').replaceChildren(node('h2',`${old.date} · ${text(old.question)}`),...old.attempts.map(attempt));
+    // Before 2026-12-28 a day had one question, saved with the day.
+    const asked = a => a.question || old.question, text = q => q.texts?.[lang()] || q.text || inLanguage(q.texts);
+    $('past').replaceChildren(node('h2',old.date),...old.attempts.reverse().flatMap(a => {
+      const title = node('p',`${a.time.slice(11,16)} · ${text(asked(a))} `);
+      if (a.rating) title.append(node('span',ratingNames[a.rating],a.rating));
+      return [title,comparison(a)];
+    }));
     $('past').scrollIntoView({block:'start'});
   })));
   $('sessions').replaceChildren(...data.discussions.map(s => action(
     `${s.started.slice(0,16).replace('T',' ')} · ${s.title} · ${s.language} · ${s.status.replaceAll('_',' ')}`,
     () => openSession(s.id))));
-  if (!data.days.length) $('days').textContent = 'Open Today to pick your first question.';
+  if (!data.days.length) $('days').textContent = 'No answers yet. Open Today and try one.';
   if (!data.discussions.length) $('sessions').textContent = 'No discussions yet.';
 }
 for (const tab of tabs) tab.onclick = () => run(async () => {
   show(tab.dataset.view);
-  if (view === 'today') await today();
   if (view === 'history') await loadHistory();
   if (view === 'discussion' && !await resumeActive() && active) await openSession(sid);
-}, 'Loading…');
-$('language').onchange = () => { setLanguage(lang()); if (view === 'today') run(today,'Preparing question…');
-  if (view === 'history') run(loadHistory,'Loading…'); };
+},['history','discussion'].includes(tab.dataset.view) ? 'Loading…' : '');
+for (const button of $('language').children) button.onclick = () => {
+  if (busy || recorder) return;
+  memory.set('language',button.dataset.lang); setLanguage(button.dataset.lang); controls();
+  if (view === 'history') run(loadHistory,'Loading…');
+};
 $('topic').onchange = () => questionOptions();
 $('ask').onchange = showChosen;
 $('start').onclick = () => run(async () => {
@@ -433,8 +562,9 @@ $('retry').onclick = () => run(reply);
 async function submit(body) {
   player?.pause();
   if (view === 'today') {
-    const saved = await post(`/api/daily/answer?language=${lang()}&day=${day.date}`,body);
-    $('attempts').prepend(attempt(saved)); $('attempts').scrollIntoView({block:'start'});
+    const query = new URLSearchParams({question_id:current.id, language:lang()});
+    saved = await post(`/api/answers?${query}`,body);
+    stopTimer(); renderToday(); window.scrollTo(0,0);
   } else {
     const {entries} = await post(endpoint() + '/turn',body);
     entries.forEach(e => bubble(e));
@@ -467,7 +597,7 @@ async function beginRecording() {
   if (!navigator.mediaDevices || !window.MediaRecorder?.isTypeSupported(mime)) {
     alertUser('Recording requires HTTPS and a browser supporting WebM/Opus. You can type instead.'); return;
   }
-  player?.pause();
+  player?.pause(); quiet();
   let stream;
   const release = () => stream?.getTracks().forEach(track => track.stop());
   try {
@@ -496,6 +626,6 @@ document.addEventListener('keydown', e => {
   if (e.code !== 'Space' || e.target.matches('input,textarea,select,audio,[contenteditable]') || $('composer').hidden) return;
   e.preventDefault(); if (!e.repeat) toggle();
 });
-show('topics'); run(() => loadTopics(),'Reading topics…');
+show('today'); run(() => loadTopics(),'Loading your questions…');
 </script>
 </html>

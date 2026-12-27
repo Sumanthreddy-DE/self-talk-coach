@@ -1,23 +1,15 @@
 """Atomic practice records for a single local web process."""
 
-import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
 from .corpus import Topic
-
-
-def pick_daily(day: date, question_ids: Sequence[str]) -> str:
-    if not question_ids:
-        raise ValueError("No practice questions available")
-    digest = hashlib.sha256(day.isoformat().encode()).hexdigest()
-    return sorted(question_ids)[int(digest, 16) % len(question_ids)]
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -39,6 +31,14 @@ def _save(path: Path, data: dict) -> None:
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
 
 
+def _attempt(record: dict, id: str) -> dict:
+    """Answers from before 2026-12-28 have no id, so they can't be found here."""
+    for attempt in record["attempts"]:
+        if attempt.get("id") == id:
+            return attempt
+    raise KeyError(id)
+
+
 class PracticeStore:
     def __init__(self, data_dir: Path) -> None:
         self._days = data_dir / "daily"
@@ -48,29 +48,34 @@ class PracticeStore:
     def load_day(self, day: date) -> dict:
         return _read(self._days / f"{day.isoformat()}.json")
 
-    def daily(self, day: date, questions: Mapping[str, dict]) -> dict:
-        """The day's record. The first call picks the question; later changes to the files don't matter."""
+    def add_attempt(self, day: date, attempt: dict) -> None:
         with self._daily_lock:
             path = self._days / f"{day.isoformat()}.json"
-            if path.exists():
-                return _read(path)
-            question = questions[pick_daily(day, list(questions))]
-            record = {"date": day.isoformat(), "question": question, "attempts": []}
+            record = _read(path) if path.exists() else {"date": day.isoformat(), "attempts": []}
+            record["attempts"].append(attempt)
             _save(path, record)
-            return record
 
-    def add_attempt(self, day: date, attempt: dict) -> dict:
+    def find_attempt(self, day: date, id: str) -> dict:
+        return _attempt(self.load_day(day), id)
+
+    def update_attempt(self, day: date, id: str, changes: dict) -> dict:
         with self._daily_lock:
             record = self.load_day(day)
-            record["attempts"].append(attempt)
+            attempt = _attempt(record, id)
+            attempt.update(changes)
             _save(self._days / f"{day.isoformat()}.json", record)
-            return record
+            return attempt
+
+    def attempts(self) -> Iterator[dict]:
+        """All saved answers, oldest first."""
+        for path in sorted(self._days.glob("*.json")):
+            yield from _read(path)["attempts"]
 
     def history(self) -> dict:
         days = []
         for path in sorted(self._days.glob("*.json"), reverse=True):
-            record = _read(path)
-            days.append({**record, "attempts": len(record["attempts"])})
+            if count := len(_read(path)["attempts"]):
+                days.append({"date": path.stem, "attempts": count})
         sessions = []
         for path in sorted(self._sessions.glob("*/session.json"), reverse=True):
             record = _read(path)
