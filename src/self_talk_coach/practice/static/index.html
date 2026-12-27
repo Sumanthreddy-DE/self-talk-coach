@@ -87,12 +87,14 @@
     <div id="catalog"></div><details><summary id="fileCount">Source files</summary><div id="files"></div></details>
   </section>
   <section id="today" hidden>
-    <article class="prompt"><strong class="label" id="date"></strong><h1 id="question"></h1><div id="translation"></div></article>
+    <article class="prompt"><strong class="label" id="date"></strong><h1 id="question"></h1><div id="dayNotice"></div></article>
     <div id="attempts"></div>
   </section>
   <section id="discussion" hidden>
     <div id="setup"><h1>Discuss a topic</h1><p>Explain it in your own words. Your partner will ask one question at a time.</p>
-      <div class="row"><select class="stretch" id="topic" aria-label="Discussion topic"></select><button class="primary" id="start">Start discussion</button></div></div>
+      <h2 id="chosen"></h2>
+      <div class="row"><select class="stretch" id="topic" aria-label="Discussion topic"></select>
+        <select class="stretch" id="ask" aria-label="Question to discuss"></select><button class="primary" id="start">Start discussion</button></div></div>
     <div id="session" hidden>
       <div class="row"><strong class="label" id="sessionStatus"></strong><button id="stop" class="stop">Stop</button>
         <button id="new" hidden>New discussion</button></div>
@@ -116,7 +118,7 @@
 const $ = id => document.getElementById(id);
 const tabs = document.querySelectorAll('nav button');
 const mime = 'audio/webm;codecs=opus';
-let view = 'topics', corpus, day, sid, active = false, busy = false, recorder, player;
+let view = 'topics', corpus, drawn, day, sid, active = false, busy = false, recorder, player;
 const drafts = {today:'', discussion:''};
 const lang = () => $('language').value;
 const endpoint = () => `/api/discussions/${sid}`;
@@ -173,10 +175,11 @@ function show(name) {
   }
   window.scrollTo(0,0);
 }
-async function choose(id) {
+async function choose(id, question = '') {
   const entries = corpus.areas.flatMap(a => a.groups).flatMap(g => g.topics);
   const entry = entries.find(e => Object.values(e).includes(id));
   $('topic').value = entry ? shownId(entry) : '';
+  questionOptions(question);
   if (await resumeActive()) return;
   show('discussion');
   $('setup').hidden = false; $('session').hidden = true;
@@ -194,6 +197,12 @@ function fold(key, name, count, open) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const shownId = entry => entry[lang()];
 const paired = entry => entry.de !== entry.en;
+const inLanguage = texts => texts[lang()] || Object.values(texts)[0];
+const asked = id => (corpus.prompts.get(id) || []).filter(p => !p.phrase);
+function topicName(id) {  // a topic with one question is shown as that question
+  const {title} = corpus.byId.get(id), qs = asked(id);
+  return qs.length === 1 ? (title.includes('★') ? '★ ' : '') + inLanguage(qs[0].texts) : title;
+}
 function languageSwitch() {
   const box = node('div','','switch');
   box.setAttribute('role','group'); box.setAttribute('aria-label','Question language');
@@ -211,7 +220,7 @@ function languageSwitch() {
 }
 function setLanguage(code) {
   $('language').value = code;
-  if (corpus) { topicOptions(); catalog(); }
+  if (corpus) { topicOptions(); catalog(); draw(); }
 }
 function topicOptions() {
   const before = $('topic').value, list = [];
@@ -221,33 +230,55 @@ function topicOptions() {
     options.label = `${area.name} · ${group.name[lang()]}`;
     for (const entry of group.topics) {
       if (Object.values(entry).includes(before)) selected = shownId(entry);
-      options.append(new Option(corpus.byId.get(shownId(entry)).title,shownId(entry)));
+      options.append(new Option(topicName(shownId(entry)),shownId(entry)));
     }
     list.push(options);
   }
   $('topic').replaceChildren(...list);
   if (selected) $('topic').value = selected;
+  questionOptions($('ask').value);
 }
-function topicCard(entry, questions, query) {
-  const t = corpus.byId.get(shownId(entry)), qs = questions.get(t.id) || [];
-  const card = fold(entry.en,t.title,[qs.length > 1 && plural(qs.length,'question'),
-    !paired(entry) && t.language !== lang() && t.language.toUpperCase()].filter(Boolean).join(' · '),
-    query && qs.length > 1 && qs.some(q => q.toLowerCase().includes(query)));
-  const more = qs.filter(q => !t.title.includes(q));
-  if (more.length) { const items = node('ul',''); more.forEach(q => items.append(node('li',q))); card.append(items); }
-  card.append(action('Discuss topic', () => choose(t.id)));
+function questionOptions(selected = '') {
+  const qs = asked($('topic').value);
+  $('ask').hidden = qs.length < 2;
+  $('ask').replaceChildren(new Option('Any question',''),...qs.map(p => new Option(inLanguage(p.texts),p.id)));
+  $('ask').value = qs.some(p => p.id === selected) ? selected : '';
+  showChosen();
+}
+function showChosen() {  // a narrow select cuts long questions off
+  const qs = asked($('topic').value), one = qs.length === 1 ? qs[0] : qs.find(p => p.id === $('ask').value);
+  $('chosen').textContent = one ? inLanguage(one.texts) : '';
+}
+function draw() {
+  $('draw').hidden = !drawn;
+  if (!drawn) return;
+  const {prompt, notice} = drawn;
+  $('draw').replaceChildren(node('h2',inLanguage(prompt.texts)),
+    action('Discuss this question', () => choose(prompt.topics[lang()],prompt.id)));
+  if (notice) $('draw').append(node('div',notice,'notice'));
+}
+function topicCard(entry, query) {
+  const t = corpus.byId.get(shownId(entry)), all = corpus.prompts.get(t.id) || [], qs = asked(t.id);
+  const translated = all.length ? all.every(p => p.texts[lang()]) : t.language === lang();
+  const card = fold(entry.en,topicName(t.id),[qs.length > 1 && plural(qs.length,'question'),
+    !translated && t.language.toUpperCase()].filter(Boolean).join(' · '),
+    query && all.length > 1 && all.some(p => inLanguage(p.texts).toLowerCase().includes(query)));
+  if (qs.length > 1) {
+    const items = node('div','','list');
+    items.append(...qs.map(p => action(inLanguage(p.texts), () => choose(t.id,p.id))));
+    card.append(node('p','Choose a question to discuss.','muted'),items);
+    return card;
+  }
+  if (qs.length && !t.title.includes(inLanguage(qs[0].texts))) card.append(node('p',`Reference: ${t.title}`,'muted'));
+  else if (all.length) { const items = node('ul',''); all.forEach(p => items.append(node('li',inLanguage(p.texts)))); card.append(items); }
+  card.append(action(qs.length ? 'Discuss this question' : 'Discuss topic', () => choose(t.id)));
   return card;
 }
 function catalog() {
   const query = $('search').value.trim().toLowerCase();
-  const questions = new Map();
-  for (const q of corpus.questions) {
-    if (!questions.has(q.topic_id)) questions.set(q.topic_id, []);
-    questions.get(q.topic_id).push(q.text);
-  }
   const text = id => {
     const t = corpus.byId.get(id);
-    return [t.title,t.file,...(questions.get(id) || [])];
+    return [t.title,t.file,...(corpus.prompts.get(id) || []).flatMap(p => Object.values(p.texts))];
   };
   const found = entry => [entry.de,entry.en].flatMap(text).join('\n').toLowerCase().includes(query);
   const list = document.createDocumentFragment();
@@ -262,7 +293,7 @@ function catalog() {
     if (groups.some(g => g.topics.some(paired))) box.append(languageSwitch());
     for (const g of groups) {
       const group = fold(`${area.name}/${g.name.en}`,g.name[lang()],plural(g.topics.length,'topic'),query);
-      group.append(...g.topics.map(entry => topicCard(entry,questions,query)));
+      group.append(...g.topics.map(entry => topicCard(entry,query)));
       box.append(group);
     }
     list.append(box);
@@ -273,8 +304,11 @@ function catalog() {
 }
 async function loadTopics(reload = false) {
   corpus = await api('/api/topics' + (reload ? '?reload=1' : ''));
-  $('draw').hidden = true;
+  drawn = null; draw();
   corpus.byId = new Map(corpus.topics.map(t => [t.id,t]));
+  const prompts = new Map();
+  for (const p of corpus.prompts) for (const id of new Set(Object.values(p.topics))) prompts.set(id,[...(prompts.get(id) || []),p]);
+  corpus.prompts = prompts;
   topicOptions();
   $('problems').hidden = !corpus.problems.length;
   $('problems').replaceChildren(node('strong','Check the topic map'),...corpus.problems.map(p => node('div',p)));
@@ -287,9 +321,11 @@ async function loadTopics(reload = false) {
 $('search').oninput = catalog;
 $('reload').onclick = () => run(() => loadTopics(true),'Reading topic files…');
 $('random').onclick = () => run(async () => {
-  const {question:q} = await api(`/api/random?language=${lang()}`);
-  $('draw').replaceChildren(node('h2',q.text),action('Discuss this topic', () => choose(q.topic_id)));
-  $('draw').hidden = false;
+  const {question:q, notice} = await api(`/api/random?language=${lang()}`);
+  const prompt = asked(q.topic_id).find(p => p.id === q.id);
+  if (!prompt) throw new Error('The topic files changed. Press Reload files.');
+  if (!notice) prompt.texts[lang()] = q.text;
+  drawn = {prompt, notice}; draw();
 });
 function attempt(a) {
   const card = node('article','');
@@ -305,13 +341,12 @@ function attempt(a) {
   return card;
 }
 async function today() {
-  day = null; $('attempts').replaceChildren(); $('translation').replaceChildren();
+  day = null; $('attempts').replaceChildren(); $('dayNotice').replaceChildren();
   $('date').textContent = ''; $('question').textContent = 'Daily question';
   day = await api(`/api/daily?language=${lang()}`);
   $('date').textContent = day.date + ' · Question of the day';
-  $('question').textContent = day.prompt || day.question.text;
-  if (day.prompt) $('translation').append(node('small',day.question.text));
-  if (day.notice) $('translation').append(node('div',day.notice,'notice'));
+  $('question').textContent = day.prompt;
+  if (day.notice) $('dayNotice').append(node('div',day.notice,'notice'));
   $('attempts').replaceChildren(...day.attempts.reverse().map(attempt));
 }
 function bubble(entry, play = false) {
@@ -360,9 +395,10 @@ async function resumeActive() {
 }
 async function loadHistory() {
   const data = await api('/api/history'); $('past').replaceChildren();
-  $('days').replaceChildren(...data.days.map(d => action(`${d.date} · ${d.question.text} (${d.attempts})`, async () => {
+  const text = q => q.texts ? inLanguage(q.texts) : q.text;
+  $('days').replaceChildren(...data.days.map(d => action(`${d.date} · ${text(d.question)} (${d.attempts})`, async () => {
     const old = await api(`/api/history/${d.date}`);
-    $('past').replaceChildren(node('h2',`${old.date} · ${old.question.text}`),...old.attempts.map(attempt));
+    $('past').replaceChildren(node('h2',`${old.date} · ${text(old.question)}`),...old.attempts.map(attempt));
     $('past').scrollIntoView({block:'start'});
   })));
   $('sessions').replaceChildren(...data.discussions.map(s => action(
@@ -377,11 +413,14 @@ for (const tab of tabs) tab.onclick = () => run(async () => {
   if (view === 'history') await loadHistory();
   if (view === 'discussion' && !await resumeActive() && active) await openSession(sid);
 }, 'Loading…');
-$('language').onchange = () => { setLanguage(lang()); if (view === 'today') run(today,'Preparing question…'); };
+$('language').onchange = () => { setLanguage(lang()); if (view === 'today') run(today,'Preparing question…');
+  if (view === 'history') run(loadHistory,'Loading…'); };
+$('topic').onchange = () => questionOptions();
+$('ask').onchange = showChosen;
 $('start').onclick = () => run(async () => {
-  const topic_id = $('topic').value, language = lang();
-  const data = await post('/api/discussions',{topic_id,language});
-  renderSession({...data,language,status:'active',title:corpus.topics.find(t => t.id === topic_id).title},true);
+  const language = lang();
+  const data = await post('/api/discussions',{topic_id:$('topic').value,question_id:$('ask').value || null,language});
+  renderSession({...data,language,status:'active'},true);
 },'Preparing the opening question…');
 $('new').onclick = () => run(() => choose($('topic').value));
 async function reply() {

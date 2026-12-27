@@ -42,8 +42,6 @@ def test_pairs_by_number_under_headings_and_unlisted_topics_stay_visible(root):
     assert result.problems == ('Cannot pair by number: G/de.md#Wie geht das?',)
     shown = [i for a in result.areas for g in a['groups'] for t in g['topics'] for i in set(t.values())]
     assert sorted(shown) == sorted(t.id for t in corpus.topics)
-    assert result.other_language('en') == {t.id for t in corpus.topics
-                                           if t.file == 'G/de.md' and t.title != 'Wie geht das?'}
 
 
 def test_number_in_one_language_is_shown_and_reported(root):

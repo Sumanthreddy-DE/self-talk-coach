@@ -28,6 +28,7 @@ class Group(_Strict):
     file: str | None = None
     de: str | None = None
     en: str | None = None
+    phrases: bool = False  # sentences the learner says, so they are never asked as questions
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
@@ -50,17 +51,24 @@ class TopicMap(_Strict):
     area: list[Area] = []
 
 
-def load_topic_map(path: Path) -> tuple[TopicMap, str | None]:
-    """The map, or an empty one plus the reason to show on the page."""
+def read_toml[M: BaseModel](path: Path, model: type[M]) -> tuple[M | None, str | None]:
+    """The checked file, or the reason why it can't be used."""
     try:
-        return TopicMap.model_validate(tomllib.loads(path.read_text(encoding="utf-8"))), None
+        return model.model_validate(tomllib.loads(path.read_text(encoding="utf-8"))), None
     except FileNotFoundError:
-        reason = "not found"
+        return None, "not found"
     except ValidationError as exc:
         first = exc.errors()[0]
-        reason = f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
+        return None, f"{'.'.join(map(str, first['loc']))}: {first['msg']}"
     except (OSError, ValueError) as exc:
-        reason = str(exc) or type(exc).__name__
+        return None, str(exc) or type(exc).__name__
+
+
+def load_topic_map(path: Path) -> tuple[TopicMap, str | None]:
+    """The map, or an empty one plus the reason to show on the page."""
+    found, reason = read_toml(path, TopicMap)
+    if found:
+        return found, None
     return TopicMap(), f"Topic map {path} not used ({reason}). Nothing is sorted or hidden."
 
 
@@ -74,12 +82,6 @@ class Layout:
 
     areas: tuple[dict, ...]
     problems: tuple[str, ...]
-
-    def other_language(self, language: str) -> set[str]:
-        """Topic ids that have a twin in `language`, so the twin is used instead."""
-        other = "en" if language == "de" else "de"
-        return {topic[other] for area in self.areas for group in area["groups"]
-                for topic in group["topics"] if topic["de"] != topic["en"]}
 
 
 class _Sorter:
@@ -146,6 +148,10 @@ class _Sorter:
         yield from groups.values()
 
     def groups(self, group: Group) -> Iterator[dict]:
+        for found in self._sources(group):
+            yield {**found, "phrases": group.phrases}
+
+    def _sources(self, group: Group) -> Iterator[dict]:
         if group.de is not None and group.en is not None:
             yield from self._pairs(group.de, group.en)
             return
@@ -160,7 +166,7 @@ class _Sorter:
         for file, topics in self.files.items():
             rest = [_same(topic.id) for topic in topics if topic.id not in self.placed]
             if rest:
-                yield {"name": _same(file), "topics": rest}
+                yield {"name": _same(file), "topics": rest, "phrases": False}
 
 
 def arrange(corpus: Corpus, topic_map: TopicMap, problem: str | None = None) -> Layout:

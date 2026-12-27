@@ -5,7 +5,7 @@ import random
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
@@ -24,9 +24,10 @@ from self_talk_coach.conversation.tts import EdgeVoice
 
 from . import coach
 from .config import PracticeConfig
-from .corpus import Corpus, load_corpus
+from .corpus import load_corpus
+from .questions import Prompt, Translations, build_prompts, load_asks
 from .store import PracticeStore, atomic_write_text
-from .topic_map import Layout, arrange, load_topic_map
+from .topic_map import arrange, load_topic_map
 
 Language = Literal["en", "de"]
 MAX_UPLOAD = 16 * 1024 * 1024
@@ -46,6 +47,7 @@ class WebDeps:
 class Start(BaseModel):
     topic_id: str
     language: Language
+    question_id: str | None = None
 
 
 class Text(BaseModel):
@@ -93,7 +95,7 @@ def _entry(role: str, text: str, audio: str | None = None) -> dict:
 
 def _reason(step: str, exc: Exception) -> str:
     if isinstance(exc, coach.CoachUnavailable):
-        return f"{step}: {exc}"
+        return f"{step} failed. {exc}"
     return f"{step} failed ({type(exc).__name__})"
 
 
@@ -121,10 +123,34 @@ class _Practice:
         topic_map, problem = load_topic_map(self.config.topic_map)
         self.corpus = load_corpus(self.config.roots, self.config.skip, topic_map.hide)
         self.layout = arrange(self.corpus, topic_map, problem)
+        asks, broken = load_asks(self.config.questions)
+        self.prompts, unmatched = build_prompts(self.corpus, self.layout, asks)
+        self.translations = Translations(self.config.translations)
+        self.problems = (*self.layout.problems, *unmatched,
+                         *(p for p in (broken, self.translations.problem) if p))
+
+    def questions(self, topic_id: str | None = None) -> list[Prompt]:
+        """What can be asked, in one topic or in all. Phrases are only listed."""
+        return [p for p in self.prompts
+                if not p.phrase and (topic_id is None or topic_id in p.topics.values())]
+
+    def wording(self, texts: dict[str, str], language: Language) -> tuple[str, str | None]:
+        """The question in one language, plus a notice. A new translation is made once and saved."""
+        known = self.translations.complete(texts)
+        if language in known:
+            return known[language], None
+        original = next(iter(texts.values()))
+        try:
+            reply = coach.translate_question(self.deps.chat, models=self.models,
+                                             question=original, language=language)
+        except coach.CoachUnavailable as exc:
+            return original, _reason("Translation", exc)
+        self.translations.add(language, original, reply.text)
+        return reply.text, reply.notice
 
     def day(self, day: date) -> dict:
         try:
-            return self.store.daily(day, self.corpus)
+            return self.store.daily(day, {p.id: p.record() for p in self.questions()})
         except ValueError:
             raise HTTPException(404, "No daily question available. Check the topic files.") from None
 
@@ -133,11 +159,12 @@ class _Practice:
         if day is not None and day != today:
             raise HTTPException(409, "The day changed. Open Today again before answering.")
         question = self.day(today)["question"]
+        asked = self.translations.complete(_texts(question)).get(language, question["text"])
         kind, text = _input(upload, self.deps, language)
         attempt = {"time": self.deps.now().isoformat(), "language": language, "input": kind, "answer": text}
         try:
             result = coach.improve_answer(self.report, models=self.report_models,
-                                          question=question["text"], answer=text, language=language)
+                                          question=asked, answer=text, language=language)
             attempt.update(asdict(result))
         except coach.CoachUnavailable as exc:
             attempt.update(improved=None, changes=[], dropped=0, model=self.config.report_model,
@@ -183,15 +210,26 @@ class _Practice:
             topic = next((t for t in corpus.topics if t.id == start.topic_id), None)
             if topic is None:
                 raise HTTPException(404, "Unknown topic")
+            prompts = self.questions(topic.id)
+            asked = [p for p in prompts if start.question_id in (None, p.id)]
+            if prompts and not asked:
+                raise HTTPException(404, "Unknown question. Reload the files.")
             try:
-                reply = coach.discussion_opening(self.deps.chat, models=self.models, title=topic.title,
-                                                 body=corpus.topic_body(topic.id), language=start.language)
+                body = corpus.topic_body(topic.id)
+                if asked:
+                    text, notice = self.wording(random.choice(asked).texts, start.language)
+                    reply = coach.Reply(text, "", notice)
+                    if len(prompts) == 1:
+                        topic = replace(topic, title=text)
+                else:
+                    reply = coach.discussion_opening(self.deps.chat, models=self.models, title=topic.title,
+                                                     body=body, language=start.language)
             except (OSError, UnicodeError, KeyError, coach.CoachUnavailable) as exc:
                 raise HTTPException(503, _reason("Opening", exc)) from None
             self.active = self.store.new_discussion(topic, start.language, self.deps.now())
             session = self.store.load_discussion(self.active)
             self.speak(session, reply)
-            return {"id": self.active, "entries": session["entries"]}
+            return {"id": self.active, "title": session["title"], "entries": session["entries"]}
 
     def turn(self, sid: str, upload: Upload) -> dict:
         with self.exclusive(sid):
@@ -270,14 +308,21 @@ class _Practice:
         return Response(audio, media_type="audio/mpeg")
 
 
-def _index(corpus: Corpus, layout: Layout) -> dict:
+def _texts(question: dict) -> dict[str, str]:
+    """Records from before 2026-12-27 hold one language."""
+    return question.get("texts") or {question["language"]: question["text"]}
+
+
+def _index(practice: _Practice) -> dict:
+    corpus = practice.corpus
+    prompts = [{**asdict(p), "texts": practice.translations.complete(p.texts)} for p in practice.prompts]
     topics = Counter(t.file for t in corpus.topics)
     source = {t.id: t.file for t in corpus.topics}
     questions = Counter(source[q.topic_id] for q in corpus.questions)
     files = [{"file": f, "topics": topics[f], "questions": questions[f]} for f in corpus.files]
     return {"files": files, "skipped": corpus.skipped, "hidden": corpus.hidden,
-            "topics": corpus.topics, "questions": corpus.questions,
-            "areas": layout.areas, "problems": layout.problems}
+            "topics": corpus.topics, "prompts": prompts,
+            "areas": practice.layout.areas, "problems": practice.problems}
 
 
 def _browse(app: FastAPI, practice: _Practice) -> None:
@@ -289,27 +334,26 @@ def _browse(app: FastAPI, practice: _Practice) -> None:
     def topics(reload: bool = False) -> dict:
         if reload:
             practice.load_topics()
-        return _index(practice.corpus, practice.layout)
+        return _index(practice)
 
     @app.get("/api/random")
     def random_question(language: Language = "en") -> dict:
-        twins = practice.layout.other_language(language)
-        questions = [q for q in practice.corpus.questions if q.topic_id not in twins]
-        if not questions:
+        prompts = practice.questions()
+        if not prompts:
             raise HTTPException(404, "No questions found")
-        return {"question": random.choice(questions)}
+        # A draw never waits for a translation while questions in this language are left.
+        ready = [p for p in prompts if language in practice.translations.complete(p.texts)]
+        prompt = random.choice(ready or prompts)
+        text, notice = practice.wording(prompt.texts, language)
+        return {"question": {"id": prompt.id, "topic_id": prompt.topics[language], "text": text},
+                "notice": notice}
 
     @app.get("/api/daily")
     def daily(language: Language | None = None) -> dict:
         record = practice.day(practice.deps.today())
-        question = record["question"]
-        if language and language != question["language"]:
-            try:
-                reply = coach.translate_question(practice.deps.chat, models=practice.models,
-                                                 question=question["text"], language=language)
-                record.update(prompt=reply.text, notice=reply.notice)
-            except coach.CoachUnavailable as exc:
-                record.update(notice=_reason("Translation; showing original", exc))
+        if language:
+            prompt, notice = practice.wording(_texts(record["question"]), language)
+            record.update(prompt=prompt, notice=notice)
         return record
 
     @app.get("/api/history/{day}")
