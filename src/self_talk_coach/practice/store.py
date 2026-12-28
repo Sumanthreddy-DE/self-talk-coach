@@ -13,11 +13,15 @@ from .corpus import Topic
 
 
 def atomic_write_text(path: Path, text: str) -> None:
+    atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", suffix=".tmp", delete=False)
+    temp = NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False)
     try:
         with temp:
-            temp.write(text)
+            temp.write(data)
         os.replace(temp.name, path)
     finally:
         Path(temp.name).unlink(missing_ok=True)

@@ -193,6 +193,13 @@ def translate_question(client: ChatClient, *, models: Sequence[str], question: s
                        {"question": question}, _question_text))
 
 
+def translate_sentence(client: ChatClient, *, models: Sequence[str], sentence: str) -> Reply:
+    """The English meaning of a German sentence, shown as the thing to say."""
+    return Reply(*_ask(client, models, "en", "Translate the sentence into natural spoken English. "
+                       "Keep every part of it. Return only the translation.",
+                       {"sentence": sentence}, _question_text))
+
+
 def _context(title: str, body: str, entries: Sequence[dict] = ()) -> dict:
     turns = [{"role": e["role"], "text": e["text"]} for e in entries
              if e["role"] in ("learner", "partner")]

@@ -11,7 +11,7 @@ turns self-talk videos into transcripts, findings and Anki cards. Everything is 
 |---|---|
 | `cli.py` | Typer entry point; the only place that wires the parts together |
 | `conversation/` | `stc talk`: session loop, partner, speech in and out, help ladder, question banks, report |
-| `practice/` | `stc web`: FastAPI server, static page, topic map, coaching prompts |
+| `practice/` | `stc web`: FastAPI server, static page, sign-in (`gate.py`, `login.py`), topic map, German sentences, coaching prompts |
 | `ingest.py`, `transcribe.py`, `analyze.py`, `transcript_export.py` | Self-talk library |
 | `mine.py`, `anki.py`, `enrich.py` | New words and Anki export (`enrich.py` is a stub) |
 | `domain.py`, `db.py`, `paths.py` | Enums, SQLite schema and queries, the `data/` layout |

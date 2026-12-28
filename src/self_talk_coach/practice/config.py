@@ -52,6 +52,14 @@ class PracticeConfig:
     def translations(self) -> Path:
         return self.data_dir / "translations.json"
 
+    @property
+    def login(self) -> Path:
+        return self.data_dir / "login.json"
+
+    @property
+    def speech(self) -> Path:
+        return self.data_dir / "speech"
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
         roots = tuple(Path(p).expanduser().absolute() for p in _split(env.get("STC_PRACTICE_ROOTS", "")))

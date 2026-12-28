@@ -31,7 +31,36 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8791/
 Stops the app.
 
 ```
-pkill -f "stc web"
+kill "$(ss -ltnp | grep 127.0.0.1:8791 | grep -oP 'pid=\K[0-9]+')"
+```
+
+## Password
+
+Sets the password for the page and signs out every device. No restart needed.
+
+```
+cd ~/projects/self-talk-coach && .venv/bin/stc web-password
+```
+
+## Public address
+
+Set the password first. Then add an A record for the name that points to this server, and this
+block to `/etc/caddy/Caddyfile` (17MB is enough for the longest recording):
+
+```
+practice.example.com {
+	request_body {
+		max_size 17MB
+	}
+	reverse_proxy 127.0.0.1:8791
+	header -Server
+}
+```
+
+Then check and load it.
+
+```
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
 ## Logs

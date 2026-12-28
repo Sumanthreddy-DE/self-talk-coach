@@ -47,9 +47,26 @@ class Area(_Strict):
     group: list[Group] = Field(min_length=1)
 
 
+class Source(_Strict):
+    """German sentences to practise: numbered lines in topics, or a table with German and English."""
+
+    name: str
+    topics: list[str] | None = None
+    file: str | None = None
+    types: list[str] | None = None  # keep only these values of the table's "Typ" column
+    extra: bool = False  # practised only when the learner picks this group
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        if (self.topics is None) == (self.file is None):
+            raise ValueError("German sentences need either 'topics' or 'file'")
+        return self
+
+
 class TopicMap(_Strict):
     hide: list[str] = []
     area: list[Area] = []
+    german: list[Source] = []
 
 
 def read_toml[M: BaseModel](path: Path, model: type[M]) -> tuple[M | None, str | None]:

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="A private practice page for job interviews and spoken German.">
+<title>Self-talk coach</title>
+<style>
+  :root { --ink:#f4ebdb; --muted:#b0a695; --accent:#e08a5f; --line:#ffffff24; --card:#ffffff0d; --serif:Georgia,"Times New Roman",serif;
+    color-scheme:dark; color:var(--ink); background:#0d0c0b; font:16px/1.55 system-ui,sans-serif }
+  * { box-sizing:border-box }
+  body { min-height:100vh; min-height:100dvh; margin:0; padding:1.2rem; display:grid; place-content:center; justify-items:center; text-align:center }
+  body::before { content:""; position:fixed; inset:0; z-index:-1; background:
+    radial-gradient(50% 60% at 0% 25%,#5a301d80,transparent), radial-gradient(45% 55% at 100% 30%,#1f463880,transparent),
+    radial-gradient(60% 45% at 50% 105%,#1f345c80,transparent) }
+  h1 { font:normal clamp(2.2rem,8vw,3.8rem)/1.1 var(--serif); margin:0 0 .8rem }
+  p { max-width:34rem; margin:0 0 1.8rem; color:var(--muted) }
+  form { display:flex; flex-wrap:wrap; justify-content:center; gap:.6rem; width:min(100%,25rem) }
+  label { flex:1 0 100%; font-size:.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.14em; color:var(--accent) }
+  input,button { font:inherit; color:inherit; padding:.6rem 1.1rem; border:1px solid var(--line); border-radius:2rem; background:var(--card) }
+  input { flex:1; min-width:10rem }
+  button { cursor:pointer; color:#1a0f09; background:var(--accent); border-color:var(--accent); font-weight:650 }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+  [role=alert] { flex:1 0 100%; color:#ffdcb0 } [role=alert]:empty { display:none }
+  footer { margin-top:2.4rem; font-size:.9rem; color:var(--muted) } a { color:var(--ink) }
+</style>
+<h1>Self-talk coach</h1>
+<p>Get a random question, answer it out loud, then compare your words with the real answer. Built for job interviews and spoken German.</p>
+<form method="post" action="/sign-in">
+  <label for="password">This is a private page</label>
+  <input type="password" id="password" name="password" placeholder="Password" autocomplete="current-password" required>
+  <button>Sign in</button>
+  <div role="alert">{{message}}</div>
+</form>
+<footer>The code is open: <a href="https://github.com/Sumanthreddy-DE/self-talk-coach" rel="noreferrer">self-talk-coach on GitHub</a></footer>
+</html>

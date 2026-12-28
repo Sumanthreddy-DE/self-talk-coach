@@ -315,6 +315,25 @@ def web_command(
         raise typer.Exit(code=1) from exc
 
 
+@app.command("web-password")
+def web_password_command() -> None:
+    """Set the password for the browser practice page. This signs out every device."""
+    from self_talk_coach.practice.config import PracticeConfig
+    from self_talk_coach.practice.login import set_password
+
+    data = PracticeConfig.data_dir
+    if not data.is_dir():
+        typer.echo(f"Error: no folder {data} here. Run this in the project folder.", err=True)
+        raise typer.Exit(code=1)
+    password = typer.prompt("New password (12 characters or more)", hide_input=True, confirmation_prompt=True)
+    try:
+        set_password(data / "login.json", password)
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}.", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo("Password saved. Sign in again on every device.")
+
+
 @app.command("talk")
 def talk_command(
     scenario: Annotated[
