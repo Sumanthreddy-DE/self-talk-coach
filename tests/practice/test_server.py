@@ -61,6 +61,14 @@ def web(tmp_path):
         yield client, fake
 
 
+def answer(client, text='Grün.', language='de'):
+    """Save an answer to the first question and return its address."""
+    question = next(p for p in client.get('/api/topics').json()['prompts'] if not p['phrase'])
+    saved = client.post('/api/answers', params={'question_id': question['id'], 'language': language},
+                        json={'text': text}).json()
+    return f"/api/answers/{saved['day']}/{saved['id']}"
+
+
 NO_QUESTION = 'Garden/beds.md#1.6b ★ WHY ROTATE CROPS? — autumn'  # so the AI opens the discussion
 
 
@@ -165,8 +173,8 @@ def test_reports_have_room_for_german_notes_and_do_not_retry_identical_model(gat
     path = '/api/discussions/' + opened['id']
     client.post(path + '/turn', json={'text': 'Die Blätter sind grün.'})
     fake.responses = ['{"improved":', '{"covered":[']
-    saved = client.post('/api/daily/answer?language=de', json={'text': 'Grün.'}).json()
-    assert saved['improved'] is None and saved['notice']
+    improved = client.post(answer(client) + '/improve')
+    assert improved.status_code == 503 and improved.json()['detail'].startswith('Improvement failed')
     client.post(path + '/stop')
     assert client.get(path).json()['status'] == 'notes_failed'
     assert [r['max_tokens'] for r in requests[1:]] == [6000, 6000]
@@ -181,7 +189,7 @@ def test_distinct_report_fallback_saves_daily_and_notes_with_notices(tmp_path):
         path = '/api/discussions/' + opened['id']
         client.post(path + '/turn', json={'text': 'Grün.'})
         fake.responses = [TimeoutError(), '{"improved":"Grün.","changes":[]}', OSError(), NOTES]
-        saved = client.post('/api/daily/answer?language=de', json={'text': 'Grün.'}).json()
+        saved = client.post(answer(client) + '/improve').json()
         assert saved['model'] == 'backup' and 'main AI took too long' in saved['notice']
         client.post(path + '/stop')
         session = client.get(path).json()
@@ -190,26 +198,39 @@ def test_distinct_report_fallback_saves_daily_and_notes_with_notices(tmp_path):
         assert 'main AI could not be reached' in session['entries'][-1]['text']
 
 
-def test_daily_history_voice_failure_and_translation(web):
+def test_answer_is_saved_without_ai_then_rated_and_improved(web):
     client, fake = web
     topics = client.get('/api/topics?reload=1').json()
     assert topics['files'][0]['questions'] == 2 and 'carrots' not in str(topics)
-    drawn = client.get('/api/random').json()['question']
-    assert drawn['text'] in [p['texts'].get('en') for p in topics['prompts'] if p['id'] == drawn['id']]
-    day = client.get('/api/daily').json()
-    other = 'de' if day['question']['language'] == 'en' else 'en'
-    fake.responses = ['Translated?']
-    assert client.get('/api/daily?language=' + other).json()['prompt'] == 'Translated?'
-    assert client.get('/api/daily?language=' + other).json()['prompt'] == 'Translated?', 'made once, then saved'
+    question = topics['prompts'][0]
+    assert question['rating'] is None
+    asked = {'question_id': question['id'], 'language': 'en'}
+    saved = client.post('/api/answers', params=asked, **AUDIO).json()
+    assert saved['answer'] == 'green' and saved['input'] == 'voice' and saved['day'] == '2026-01-01'
+    assert saved['question']['texts'] == question['texts'] and saved['expected'] == question['answers'].get('en')
+    assert fake.heard == [(b'webm', 'audio/webm;codecs=opus', 'en')]
+
+    path = f"/api/answers/{saved['day']}/{saved['id']}"
+    assert client.post(path + '/rating', json={'rating': 'again'}).json()['rating'] == 'again'
+    assert client.get('/api/topics').json()['prompts'][0]['rating'] == 'again'
     fake.responses = [OSError('private')]
-    saved = client.post('/api/daily/answer?language=en', **AUDIO).json()
-    assert saved['answer'] == 'green' and saved['improved'] is None and 'could not be reached' in saved['notice']
-    assert 'private' not in saved['notice'] and fake.heard == [(b'webm', 'audio/webm;codecs=opus', 'en')]
+    failed = client.post(path + '/improve')
+    assert failed.status_code == 503
+    assert 'could not be reached' in failed.json()['detail'] and 'private' not in failed.json()['detail']
     fake.responses = ['{"improved":"Lush.","changes":[]}']
-    text = client.post('/api/daily/answer?language=de', json={'text': 'grün'}).json()
-    assert text['input'] == 'text' and text['improved'] == 'Lush.'
-    assert client.get('/api/history/2026-01-01').json()['attempts'] == [saved, text]
-    assert client.post('/api/daily/answer?language=en&day=2025-12-31', **AUDIO).status_code == 409
+    assert client.post(path + '/improve').json()['improved'] == 'Lush.'
+    kept = client.get('/api/history/2026-01-01').json()['attempts']
+    assert [(a['answer'], a['rating'], a['improved']) for a in kept] == [('green', 'again', 'Lush.')]
+
+
+def test_wrong_answer_requests_are_refused(web):
+    client, _ = web
+    assert client.post('/api/answers?question_id=gone&language=en', json={'text': 'x'}).status_code == 404
+    path = answer(client)
+    assert client.post(path + '/rating', json={'rating': 'perfect'}).status_code == 422
+    for unknown in (path + 'x', path.replace('2026-01-01', '2025-01-01')):
+        assert client.post(unknown + '/rating', json={'rating': 'good'}).status_code == 404
+        assert client.post(unknown + '/improve').status_code == 404
 
 
 def test_session_errors_are_notices_and_notes_failure_clears_audio(web, tmp_path):
@@ -309,8 +330,10 @@ def test_invalid_input_and_cross_site_requests(web):
     client, fake = web
     assert client.get('/api/discussions/invalid').status_code == 404
     assert client.post('/api/discussions', json={'topic_id': 'invalid', 'language': 'de'}).status_code == 404
-    assert client.post('/api/daily/answer?language=en', json={'text': ' '}).status_code == 422
-    assert client.post('/api/daily/answer?language=en', content=b'bad').status_code == 415
+    question = client.get('/api/topics').json()['prompts'][0]['id']
+    asked = {'question_id': question, 'language': 'en'}
+    assert client.post('/api/answers', params=asked, json={'text': ' '}).status_code == 422
+    assert client.post('/api/answers', params=asked, content=b'bad').status_code == 415
     assert client.get('/api/topics', headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
     assert not fake.heard
 
@@ -370,6 +393,7 @@ en = "G/en.md"
 [[area.group]]
 name = "Say it"
 phrases = true
+extra = true
 topics = ["G/say.md#Office"]
 """
 ASK = """[[ask]]
@@ -377,10 +401,18 @@ topic = "G/en.md#1.2 Tools"
 de = "Welche Werkzeuge nutzen Sie?"
 en = "Which tools do you use?"
 """
+ANSWERS = """[[answer]]
+question = "Which tools do you use?"
+de = "Einen Spaten."
+en = "A spade."
+[[answer]]
+question = "Gone?"
+en = "Nothing."
+"""
 
 
 @pytest.fixture
-def paired(tmp_path, monkeypatch):
+def paired(tmp_path):
     """A DE/EN pair with one plain question, one short label, and a section of phrases."""
     root = tmp_path / 'G'
     root.mkdir()
@@ -389,42 +421,40 @@ def paired(tmp_path, monkeypatch):
     (root / 'say.md').write_text('## Office\n1. Darf ich kurz stören?\n', encoding='utf-8')
     (tmp_path / 'topic-map.toml').write_text(MAP, encoding='utf-8')
     (tmp_path / 'questions.toml').write_text(ASK, encoding='utf-8')
+    (tmp_path / 'answers.toml').write_text(ANSWERS, encoding='utf-8')
     fake = Fake()
-    pools = []
-    monkeypatch.setattr(server.random, 'choice', lambda pool: pools.append(pool) or pool[-1])
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, lambda: date(2026, 1, 1),
                           lambda: datetime(2026, 1, 1, 10))
     with TestClient(server.create_app(PracticeConfig((root,), data_dir=tmp_path), deps)) as client:
-        yield client, fake, pools
+        yield client, fake
 
 
-def test_random_asks_each_pair_once_in_one_language_and_never_a_phrase(paired):
-    client, _, pools = paired
-    assert client.get('/api/random?language=en').json() == {
-        'question': {'id': 'G/en.md#1.2 Tools#ask1', 'topic_id': 'G/en.md#1.2 Tools',
-                     'text': 'Which tools do you use?'}, 'notice': None}
-    assert client.get('/api/random?language=de').json()['question']['topic_id'] == 'G/de.md#1.2 Werkzeuge'
-    assert [[p.texts for p in pool] for pool in pools] == [[
-        {'de': 'Warum?', 'en': 'Why?'},
-        {'de': 'Welche Werkzeuge nutzen Sie?', 'en': 'Which tools do you use?'}]] * 2
+def test_each_pair_is_one_question_with_both_answers(paired):
+    client, _ = paired
+    index = client.get('/api/topics').json()
+    assert [(p['texts'], p['answers'], p['drafts']) for p in index['prompts'] if not p['phrase']] == [
+        ({'de': 'Warum?', 'en': 'Why?'}, {'de': 'Darum.', 'en': 'Because.'}, []),
+        ({'de': 'Welche Werkzeuge nutzen Sie?', 'en': 'Which tools do you use?'},
+         {'de': 'Einen Spaten.', 'en': 'A spade.'}, ['de', 'en'])]
+    assert index['problems'] == ['Answer for a question not found: Gone?']
+    assert [g['extra'] for g in index['areas'][0]['groups']] == [False, True]
 
 
-def test_today_needs_no_ai_for_a_known_language_and_coaches_the_shown_text(paired, monkeypatch):
-    client, fake, _ = paired
-    shown = {lang: client.get(f'/api/daily?language={lang}').json() for lang in ('de', 'en')}
-    assert (shown['de']['prompt'], shown['en']['prompt']) in [
-        ('Warum?', 'Why?'), ('Welche Werkzeuge nutzen Sie?', 'Which tools do you use?')]
-    assert shown['de']['notice'] is None and shown['en']['notice'] is None
+def test_the_shown_text_is_coached_and_the_answer_of_that_language_is_saved(paired, monkeypatch):
+    client, _ = paired
     sent = []
     monkeypatch.setattr(server.coach, 'improve_answer',
                         lambda *a, question, **k: sent.append(question) or server.coach.Improvement('x', (), 0, 'm', None))
-    for lang in ('de', 'en'):
-        client.post(f'/api/daily/answer?language={lang}', json={'text': 'So.'})
-    assert sent == [shown['de']['prompt'], shown['en']['prompt']]
+    for language in ('de', 'en'):
+        saved = client.post('/api/answers', json={'text': 'So.'}, params={
+            'question_id': 'G/en.md#1.2 Tools#ask1', 'language': language}).json()
+        assert saved['expected'] == {'de': 'Einen Spaten.', 'en': 'A spade.'}[language] and saved['draft']
+        client.post(f"/api/answers/{saved['day']}/{saved['id']}/improve")
+    assert sent == ['Welche Werkzeuge nutzen Sie?', 'Which tools do you use?']
 
 
 def test_discussion_opens_with_the_prepared_question_without_ai(paired):
-    client, fake, _ = paired
+    client, fake = paired
     body = {'topic_id': 'G/de.md#1.2 Werkzeuge', 'language': 'de'}
     assert client.post('/api/discussions', json={**body, 'question_id': 'gone'}).status_code == 404
     opened = client.post('/api/discussions', json=body).json()
@@ -436,27 +466,36 @@ def test_discussion_opens_with_the_prepared_question_without_ai(paired):
     assert phrases['entries'][0]['text'] == 'Was sagst du im Büro?'
 
 
-def test_failed_translation_shows_the_original_and_is_tried_again(web, tmp_path):
+def test_failed_translation_opens_with_the_original_and_is_tried_again(web, tmp_path):
     client, fake = web
-    original = client.get('/api/daily').json()['question']
-    other = 'de' if original['language'] == 'en' else 'en'
+    question = client.get('/api/topics').json()['prompts'][0]
+    (known, text), = question['texts'].items()
+    other = 'de' if known == 'en' else 'en'
+    body = {'topic_id': question['topics'][other], 'question_id': question['id'], 'language': other}
+
+    def opening():
+        session = client.post('/api/discussions', json=body).json()
+        fake.responses.append(NOTES)
+        client.post(f"/api/discussions/{session['id']}/stop")
+        return [e['text'] for e in session['entries']]
+
     fake.responses = [OSError('private')] * 2
-    day = client.get(f'/api/daily?language={other}').json()
-    assert day['prompt'] == original['text']
-    assert day['notice'].startswith('Translation failed. ') and 'private' not in day['notice']
+    notice, shown = opening()
+    assert shown == text and notice.startswith('Translation failed. ') and 'private' not in notice
     assert not (tmp_path / 'translations.json').exists()
     fake.responses = ['"Translated?"']
-    assert client.get(f'/api/daily?language={other}').json()['prompt'] == 'Translated?'
-    assert json.loads((tmp_path / 'translations.json').read_text()) == {other: {original['text']: 'Translated?'}}
+    assert opening() == ['Translated?']
+    assert opening() == ['Translated?'], 'made once, then saved'
+    assert json.loads((tmp_path / 'translations.json').read_text()) == {other: {text: 'Translated?'}}
 
 
-def test_day_saved_before_two_languages_still_opens(web, tmp_path):
-    client, fake = web
-    old = {'date': '2026-01-01', 'attempts': [],
-           'question': {'id': 'x', 'topic_id': 'x', 'text': 'Alt?', 'language': 'de'}}
+def test_days_from_before_the_random_questions_still_open(web, tmp_path):
+    client, _ = web
+    question = {'id': 'x', 'topic_id': 'x', 'text': 'Alt?', 'language': 'de'}
     (tmp_path / 'daily').mkdir(exist_ok=True)
-    (tmp_path / 'daily/2026-01-01.json').write_text(json.dumps(old), encoding='utf-8')
-    assert client.get('/api/daily?language=de').json()['prompt'] == 'Alt?'
-    fake.responses = ['{"improved":"Gut.","changes":[]}']
-    assert client.post('/api/daily/answer?language=en', json={'text': 'ok'}).json()['improved'] == 'Gut.'
-    assert client.get('/api/history').json()['days'][0]['question'] == old['question']
+    for day, attempts in (('2025-12-30', []), ('2025-12-31', [{'time': '2025-12-31T10:00:00', 'answer': 'Ja.'}])):
+        (tmp_path / f'daily/{day}.json').write_text(
+            json.dumps({'date': day, 'question': question, 'attempts': attempts}), encoding='utf-8')
+    assert client.get('/api/topics').json()['prompts'][0]['rating'] is None
+    assert client.get('/api/history').json()['days'] == [{'date': '2025-12-31', 'attempts': 1}], 'no empty days'
+    assert client.get('/api/history/2025-12-31').json()['question'] == question

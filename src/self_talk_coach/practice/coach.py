@@ -155,7 +155,11 @@ def improve_answer(client: ChatClient, *, models: Sequence[str], question: str,
                    answer: str, language: str) -> Improvement:
     instruction = (
         'Fix grammar, wording and natural phrasing. Preserve the meaning and add no facts. '
-        + ('Address the learner with du, never Sie. ' if language == 'de' else '')
+        'Rewrite only the sentences in the answer: the question is background, so never comment on it, '
+        'answer it, or add a sentence or placeholder about something the answer leaves out. '
+        + ('In "why", address the learner with du, never Sie. In "improved" and "better", keep the '
+           'learner\'s own form of address (ich, wir, man, Sie) and never bring in du. '
+           if language == 'de' else '')
         + 'Return only JSON {"improved":str,"changes":[{"you_said":str,"better":str,"why":str}]}. '
         'Copy you_said verbatim from the answer; explain only key changes.'
     )

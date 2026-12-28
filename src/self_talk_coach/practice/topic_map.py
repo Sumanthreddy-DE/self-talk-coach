@@ -29,6 +29,7 @@ class Group(_Strict):
     de: str | None = None
     en: str | None = None
     phrases: bool = False  # sentences the learner says, so they are never asked as questions
+    extra: bool = False  # asked only when the learner picks this group
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
@@ -149,7 +150,7 @@ class _Sorter:
 
     def groups(self, group: Group) -> Iterator[dict]:
         for found in self._sources(group):
-            yield {**found, "phrases": group.phrases}
+            yield {**found, "phrases": group.phrases, "extra": group.extra}
 
     def _sources(self, group: Group) -> Iterator[dict]:
         if group.de is not None and group.en is not None:
@@ -166,7 +167,7 @@ class _Sorter:
         for file, topics in self.files.items():
             rest = [_same(topic.id) for topic in topics if topic.id not in self.placed]
             if rest:
-                yield {"name": _same(file), "topics": rest, "phrases": False}
+                yield {"name": _same(file), "topics": rest, "phrases": False, "extra": False}
 
 
 def arrange(corpus: Corpus, topic_map: TopicMap, problem: str | None = None) -> Layout:

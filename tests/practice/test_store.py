@@ -7,26 +7,25 @@ import pytest
 
 from self_talk_coach.practice.config import DEFAULT_SKIP
 from self_talk_coach.practice.corpus import load_corpus
-from self_talk_coach.practice.store import PracticeStore, atomic_write_text, pick_daily
+from self_talk_coach.practice.store import PracticeStore, atomic_write_text
 
 DAY = date(2026, 1, 5)
 CORPUS = load_corpus([Path(__file__).parent / 'fixtures/Garden'], DEFAULT_SKIP)
 
 
-def test_frozen_daily_and_concurrent_attempts_survive_restart(tmp_path):
+def test_concurrent_attempts_survive_restart_and_can_be_changed(tmp_path):
     store = PracticeStore(tmp_path)
-    questions = {id: {'id': id, 'text': f'{id}?'} for id in 'abc'}
-    first = store.daily(DAY, questions)
-    store.daily(DAY + timedelta(days=1), questions)
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda i: store.add_attempt(DAY, {'answer': str(i)}), range(12)))
+        list(pool.map(lambda i: store.add_attempt(DAY, {'id': str(i), 'answer': str(i)}), range(12)))
+    store.add_attempt(DAY - timedelta(days=1), {'answer': 'old, without an id'})
     reopened = PracticeStore(tmp_path)
-    after = reopened.daily(DAY, {})
-    assert first['question'] == after['question']
-    assert {a['answer'] for a in after['attempts']} == {str(i) for i in range(12)}
-    assert [d['attempts'] for d in reopened.history()['days']] == [0, 12]
-    with pytest.raises(ValueError):
-        pick_daily(DAY, [])
+    assert {a['answer'] for a in reopened.load_day(DAY)['attempts']} == {str(i) for i in range(12)}
+    assert [d['attempts'] for d in reopened.history()['days']] == [12, 1]
+    assert next(reopened.attempts())['answer'] == 'old, without an id', 'oldest first'
+    assert reopened.update_attempt(DAY, '7', {'rating': 'good'}) == {'id': '7', 'answer': '7', 'rating': 'good'}
+    assert store.find_attempt(DAY, '7')['rating'] == 'good'
+    with pytest.raises(KeyError):
+        reopened.update_attempt(DAY, 'gone', {})
 
 
 def test_replace_failure_preserves_original(tmp_path, monkeypatch):
