@@ -54,12 +54,15 @@ class Source(_Strict):
     topics: list[str] | None = None
     file: str | None = None
     types: list[str] | None = None  # keep only these values of the table's "Typ" column
+    examples: bool = False  # practise the table's example sentences, not its words
     extra: bool = False  # practised only when the learner picks this group
 
     @model_validator(mode="after")
     def _one_source(self) -> Self:
         if (self.topics is None) == (self.file is None):
             raise ValueError("German sentences need either 'topics' or 'file'")
+        if self.examples and self.file is None:
+            raise ValueError("'examples' needs a 'file' with a table")
         return self
 
 

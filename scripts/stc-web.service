@@ -1,0 +1,15 @@
+# Keeps the practice website running, also after a crash or a server restart.
+# Install: docs/practice-web-runbook.md, "Start by itself".
+[Unit]
+Description=self-talk-coach practice website (stc web)
+
+[Service]
+WorkingDirectory=%h/projects/self-talk-coach
+ExecStart=%h/projects/self-talk-coach/.venv/bin/stc web
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:%h/projects/self-talk-coach/data/stc-web.log
+StandardError=append:%h/projects/self-talk-coach/data/stc-web.log
+
+[Install]
+WantedBy=default.target

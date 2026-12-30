@@ -13,6 +13,7 @@ _ITEM = re.compile(r"^\s*\d+\.\s+(.+)$", re.MULTILINE)
 _BRACKETS = re.compile(r"\s*\([^)]*\)")
 _GERMAN = ("deutsch", "german")
 _ENGLISH = ("englisch", "english")
+_EXAMPLE = ("beispiel", "example")
 
 
 @dataclass(frozen=True)
@@ -47,20 +48,31 @@ def _rows(text: str) -> Iterator[dict[str, str]]:
         if not in_table:
             in_table = True
             found = {"de": _column(cells, _GERMAN), "en": _column(cells, _ENGLISH),
-                     "type": _column(cells, ("typ", "type")), "note": _column(cells, ("notiz", "note"))}
+                     "type": _column(cells, ("typ", "type")), "note": _column(cells, ("notiz", "note")),
+                     "example": _column(cells, _EXAMPLE)}
             usable = found["de"] is not None and found["en"] is not None
             columns = {k: i for k, i in found.items() if i is not None} if usable else None
         elif columns and not set("".join(cells)) <= set("-: "):
             yield {key: cells[i] if i < len(cells) else "" for key, i in columns.items()}
 
 
-def _read(file: str, roots: Sequence[Path]) -> str:
+def _read(file: str, roots: Sequence[Path]) -> Iterator[tuple[str, str]]:
+    """Name and text of a file, or of every file that fits a pattern such as "Notes/diary/2026-*.md"."""
     folder, _, rest = file.partition("/")
     root = next((root for root in roots if root.name == folder), None)
-    path = root / rest if root else None
-    if path is None or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+    if root is None or not rest or ".." in Path(rest).parts or Path(rest).is_absolute():
         raise FileNotFoundError(file)
-    return path.read_text(encoding="utf-8")
+    paths = sorted(path for path in root.glob(rest)
+                   if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root.resolve()))
+    if not paths:
+        raise FileNotFoundError(file)
+    for path in paths:
+        yield path.stem, path.read_text(encoding="utf-8")
+
+
+def _example(row: dict[str, str], file: str) -> dict[str, str]:
+    """The example sentence, with its word and its file (a diary day) as the note."""
+    return {"de": row.get("example", "").strip("*_ "), "note": f"{row['de']} = {row['en']} · {file}"}
 
 
 def _found(source: Source, corpus: Corpus, roots: Sequence[Path], problems: list[str]) -> Iterator[dict[str, str]]:
@@ -71,11 +83,12 @@ def _found(source: Source, corpus: Corpus, roots: Sequence[Path], problems: list
             problems.append(f"German sentences not found: {topic}")
     if source.file:
         try:
-            rows = list(_rows(_read(source.file, roots)))
+            rows = [(row, name) for name, text in _read(source.file, roots) for row in _rows(text)]
         except (OSError, UnicodeError):
             problems.append(f"German sentences not found: {source.file}")
             return
-        yield from (row for row in rows if not source.types or row.get("type") in source.types)
+        yield from (_example(row, name) if source.examples else row for row, name in rows
+                    if not source.types or row.get("type") in source.types)
 
 
 def load_sentences(sources: Sequence[Source], corpus: Corpus,
