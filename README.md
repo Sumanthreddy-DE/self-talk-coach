@@ -226,8 +226,13 @@ that section and says why.
 Set the required variables above and run `stc web` from the repo root on the VPS.
 It listens only on `127.0.0.1:8791` (`--port` overrides the configured port).
 Open the private HTTPS proxy URL in your browser. The microphone requires a
-secure context and a browser that records Opus in WebM. The app has no login;
-restrict access to your own devices.
+secure context and a browser that records Opus in WebM.
+
+**Sign-in.** Without a password the page answers only on this machine and on its Tailscale
+name (`*.ts.net`). `stc web-password` sets one; from then on every address needs it, and
+visitors see a sign-in page. A device stays signed in for 180 days. A new password signs out
+every device. After 5 wrong tries an address waits 15 minutes. Set the password before you put
+the page on a public domain ([runbook](docs/practice-web-runbook.md)).
 
 The page shows one language at a time; the DE/EN switch changes it everywhere.
 
@@ -238,6 +243,9 @@ The page shows one language at a time; the DE/EN switch changes it everywhere.
   next to the stored one; you compare them and mark it "Not yet", "Almost" or "Got it".
   Questions marked "Not yet" come back most often. No AI is involved, except when you
   press "Improve my text with AI".
+- **German** trains everyday sentences. "Say it" shows the English and you say it in German.
+  "Hear it" plays the German and you write what you heard. The page then marks the words that
+  differ. "Check my German with AI" is a button, because other words can be right too.
 - **Discussion** is a talk with the AI partner. The language locks when you start. Stop to
   request notes.
 - **History** reopens past answers and discussions.
@@ -277,6 +285,23 @@ name = "Deep questions"         # group, not in "All topics"
 extra = true
 topics = ["Garden/beds.md#Soil chemistry"]
 ```
+
+The German tab takes its sentences from the same file. A table needs the columns `German` and
+`English` (or `Deutsch` and `Englisch`); `Typ` and `Notiz` are optional:
+
+```toml
+[[german]]
+name = "At the shop"            # numbered sentences from topics
+topics = ["Garden/phrases.md#At the shop"]
+
+[[german]]
+name = "Garden words"           # rows of a table
+file = "Garden/words.md"
+types = ["Satz"]                # only these values of "Typ"
+extra = true                    # only when you pick it, not in "All sentences"
+```
+
+A sentence without English is translated once by the AI, then saved.
 
 Topics missing from the map appear under "Not sorted yet". The page also says when the
 map is missing or broken, and when an entry matches nothing or is listed twice. Old

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import uuid4
 
 import uvicorn
@@ -28,11 +28,15 @@ from . import coach
 from .answers import add_answers, load_answers
 from .config import PracticeConfig
 from .corpus import load_corpus
+from .gate import add_gate
+from .german import Sentence, load_sentences, spoken
+from .login import Login
 from .questions import Prompt, Translations, build_prompts, load_asks
-from .store import PracticeStore, atomic_write_text
+from .store import PracticeStore, atomic_write_bytes, atomic_write_text
 from .topic_map import arrange, load_topic_map
 
 Language = Literal["en", "de"]
+Mode = Literal["say", "listen"]
 MAX_UPLOAD = 16 * 1024 * 1024
 TTS_TIMEOUT_SECONDS = 20.0
 
@@ -145,7 +149,8 @@ class _Practice:
         written, unread = load_answers(self.config.answers)
         self.prompts, unasked = add_answers(self.corpus, prompts, written)
         self.translations = Translations(self.config.translations)
-        self.problems = (*self.layout.problems, *unmatched, *unasked,
+        self.sentences, lost = load_sentences(topic_map.german, self.corpus, self.config.roots)
+        self.problems = (*self.layout.problems, *unmatched, *unasked, *lost,
                          *(p for p in (broken, unread, self.translations.problem) if p))
 
     def questions(self, topic_id: str | None = None) -> list[Prompt]:
@@ -172,17 +177,57 @@ class _Practice:
         prompt = next((p for p in self.questions() if p.id == question_id), None)
         if prompt is None:
             raise HTTPException(404, "Unknown question. Reload the files.")
+        question = {"id": prompt.id, "topics": prompt.topics, "texts": self.translations.complete(prompt.texts)}
+        return self._save_answer(language, upload, question=question, expected=prompt.answers.get(language),
+                                 draft=language in prompt.drafts)
+
+    def _save_answer(self, language: Language, upload: Upload, **about: object) -> dict:
         kind, text = _input(upload, self.deps, language)
-        attempt = {
-            "id": uuid4().hex, "time": self.deps.now().isoformat(), "language": language,
-            "input": kind, "answer": text,
-            "question": {"id": prompt.id, "topics": prompt.topics,
-                         "texts": self.translations.complete(prompt.texts)},
-            "expected": prompt.answers.get(language), "draft": language in prompt.drafts, "rating": None,
-        }
+        attempt = {"id": uuid4().hex, "time": self.deps.now().isoformat(), "language": language,
+                   "input": kind, "answer": text, **about, "rating": None}
         day = self.deps.today()
         self.store.add_attempt(day, attempt)
         return {**attempt, "day": day.isoformat()}
+
+    def _sentence(self, id: str) -> Sentence:
+        found = next((s for s in self.sentences if s.id == id), None)
+        if found is None:
+            raise HTTPException(404, "Unknown sentence. Reload the files.")
+        return found
+
+    def meaning(self, sentence: Sentence) -> str:
+        return sentence.en or self.translations.complete({"de": sentence.de}).get("en", "")
+
+    def english(self, id: str) -> dict:
+        """What to say in German. A sentence without English is translated once and saved."""
+        sentence = self._sentence(id)
+        if known := self.meaning(sentence):
+            return {"en": known, "notice": None}
+        try:
+            reply = coach.translate_sentence(self.deps.chat, models=self.models, sentence=sentence.de)
+        except coach.CoachUnavailable as exc:
+            raise HTTPException(503, _reason("Translation", exc)) from None
+        self.translations.add("en", sentence.de, reply.text)
+        return {"en": reply.text, "notice": reply.notice}
+
+    def answer_german(self, id: str, mode: Mode, upload: Upload) -> dict:
+        sentence = self._sentence(id)
+        question = {"id": id, "texts": {"de": sentence.de, "en": self.meaning(sentence)}, "note": sentence.note}
+        return self._save_answer("de", upload, question=question, expected=sentence.de, draft=False, mode=mode)
+
+    def speech(self, id: str) -> Response:
+        """The sentence read aloud. Kept on disk, so the voice service is asked only once."""
+        sentence = self._sentence(id)
+        path = self.config.speech / f"{id}.mp3"
+        if not path.exists():
+            try:
+                audio = self.deps.synthesize(spoken(sentence.de), "de")
+                if not audio:
+                    raise ValueError("Empty audio")
+            except Exception as exc:
+                raise HTTPException(503, _reason("Reading aloud", exc)) from None
+            atomic_write_bytes(path, audio)
+        return FileResponse(path, media_type="audio/mpeg")
 
     def rate(self, day: date, id: str, rated: Rated) -> dict:
         with _known_attempt():
@@ -192,6 +237,8 @@ class _Practice:
         with _known_attempt():
             attempt = self.store.find_attempt(day, id)
         texts, language = attempt["question"]["texts"], attempt["language"]
+        if attempt.get("mode"):
+            texts = {"de": f"Wie sagt man auf Deutsch: {texts['en']}"}
         try:
             result = coach.improve_answer(
                 self.report, models=self.report_models, answer=attempt["answer"], language=language,
@@ -200,9 +247,10 @@ class _Practice:
             raise HTTPException(503, _reason("Improvement", exc)) from None
         return self.store.update_attempt(day, id, asdict(result))
 
-    def ratings(self) -> dict[str, str]:
-        """The last rating by question text: ids can move when the files change, the text stays."""
-        return {text: attempt["rating"] for attempt in self.store.attempts() if attempt.get("rating")
+    def ratings(self) -> dict[tuple[str | None, str], str]:
+        """The last rating by mode and question text: ids can move when the files change, the text stays."""
+        return {(attempt.get("mode"), text): attempt["rating"]
+                for attempt in self.store.attempts() if attempt.get("rating")
                 for text in attempt["question"]["texts"].values()}
 
     @contextmanager
@@ -346,18 +394,21 @@ def _index(practice: _Practice) -> dict:
     ratings = practice.ratings()
     prompts = []
     for p in practice.prompts:
-        rating = next((ratings[text] for text in p.texts.values() if text in ratings), None)
+        rating = next((ratings[None, text] for text in p.texts.values() if (None, text) in ratings), None)
         prompts.append({**asdict(p), "texts": practice.translations.complete(p.texts), "rating": rating})
+    sentences = [{**asdict(s), "en": practice.meaning(s),
+                  "ratings": {mode: ratings.get((mode, s.de)) for mode in get_args(Mode)}}
+                 for s in practice.sentences]
     topics = Counter(t.file for t in corpus.topics)
     source = {t.id: t.file for t in corpus.topics}
     questions = Counter(source[q.topic_id] for q in corpus.questions)
     files = [{"file": f, "topics": topics[f], "questions": questions[f]} for f in corpus.files]
     return {"files": files, "skipped": corpus.skipped, "hidden": corpus.hidden,
-            "topics": corpus.topics, "prompts": prompts,
+            "topics": corpus.topics, "prompts": prompts, "sentences": sentences,
             "areas": practice.layout.areas, "problems": practice.problems}
 
 
-def _browse(app: FastAPI, practice: _Practice) -> None:
+def _browse(app: FastAPI, practice: _Practice, login: Login) -> None:
     @app.get("/")
     def page() -> FileResponse:
         return FileResponse(Path(__file__).parent / "static/index.html")
@@ -366,7 +417,7 @@ def _browse(app: FastAPI, practice: _Practice) -> None:
     def topics(reload: bool = False) -> dict:
         if reload:
             practice.load_topics()
-        return _index(practice)
+        return {**_index(practice), "login": login.required()}
 
     @app.get("/api/history/{day}")
     def past(day: date) -> dict:
@@ -381,20 +432,16 @@ def create_app(config: PracticeConfig, deps: WebDeps) -> FastAPI:
     app.add_middleware(GZipMiddleware)
     practice = _Practice(config, deps)
 
-    @app.middleware("http")
-    async def local_page(request: Request, call_next: Callable) -> Response:
-        if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
-            return JSONResponse({"detail": "Use the practice page"}, status_code=403)
-        response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
-        return response
-
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse({"detail": "Invalid practice request"}, status_code=422)
 
-    _browse(app, practice)
+    login = Login(config.login)
+    add_gate(app, login)
+    _browse(app, practice, login)
+    app.post("/api/german/answers")(practice.answer_german)
+    app.post("/api/german/english")(practice.english)
+    app.get("/api/german/speech")(practice.speech)
     app.post("/api/answers")(practice.answer)
     app.post("/api/answers/{day}/{id}/rating")(practice.rate)
     app.post("/api/answers/{day}/{id}/improve")(practice.improve)

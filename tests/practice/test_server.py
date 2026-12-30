@@ -57,7 +57,7 @@ def web(tmp_path):
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, lambda: date(2026, 1, 1),
                           lambda: datetime(2026, 1, 1, 10))
     config = PracticeConfig((ROOT,), data_dir=tmp_path)
-    with TestClient(server.create_app(config, deps)) as client:
+    with TestClient(server.create_app(config, deps), base_url='https://localhost') as client:
         yield client, fake
 
 
@@ -111,7 +111,7 @@ def gateway(tmp_path, monkeypatch):
     server.serve(PracticeConfig((ROOT,), data_dir=tmp_path, gateway_base_url='https://example.invalid',
                                 gateway_api_key='fake', deepgram_api_key='fake',
                                 report_model='same-model', fallback_model='same-model'))
-    with TestClient(apps[0]) as client:
+    with TestClient(apps[0], base_url='https://localhost') as client:
         yield client, fake, requests
 
 
@@ -157,7 +157,7 @@ def test_start_tts_failure_persists_notice_and_partner_entry(tmp_path):
     fake.fail_synthesize = True
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
     config = PracticeConfig((ROOT,), data_dir=tmp_path)
-    with TestClient(server.create_app(config, deps)) as client:
+    with TestClient(server.create_app(config, deps), base_url='https://localhost') as client:
         fake.responses = ['What grows?']
         response = client.post('/api/discussions', json={'topic_id': NO_QUESTION, 'language': 'en'})
         assert response.status_code == 200
@@ -184,7 +184,7 @@ def test_distinct_report_fallback_saves_daily_and_notes_with_notices(tmp_path):
     fake = Fake()
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
     config = PracticeConfig((ROOT,), data_dir=tmp_path, report_model='report', fallback_model='backup')
-    with TestClient(server.create_app(config, deps)) as client:
+    with TestClient(server.create_app(config, deps), base_url='https://localhost') as client:
         opened = start(client, fake).json()
         path = '/api/discussions/' + opened['id']
         client.post(path + '/turn', json={'text': 'Grün.'})
@@ -307,12 +307,12 @@ def test_restart_preserves_active_discussion_for_stop_and_releases_slot(tmp_path
     fake = Fake()
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, date.today, datetime.now)
     config = PracticeConfig((ROOT,), data_dir=tmp_path)
-    with TestClient(server.create_app(config, deps)) as client:
+    with TestClient(server.create_app(config, deps), base_url='https://localhost') as client:
         first = start(client, fake).json()
         path = '/api/discussions/' + first['id']
         client.post(path + '/turn', json={'text': 'Green leaves.'})
 
-    with TestClient(server.create_app(config, deps)) as restarted:
+    with TestClient(server.create_app(config, deps), base_url='https://localhost') as restarted:
         rows = restarted.get('/api/history').json()['discussions']
         assert [row['id'] for row in rows if row['status'] == 'active'] == [first['id']]
         resumed = restarted.get(path).json()
@@ -425,7 +425,7 @@ def paired(tmp_path):
     fake = Fake()
     deps = server.WebDeps(fake, fake.transcribe, fake.synthesize, lambda: date(2026, 1, 1),
                           lambda: datetime(2026, 1, 1, 10))
-    with TestClient(server.create_app(PracticeConfig((root,), data_dir=tmp_path), deps)) as client:
+    with TestClient(server.create_app(PracticeConfig((root,), data_dir=tmp_path), deps), base_url='https://localhost') as client:
         yield client, fake
 
 

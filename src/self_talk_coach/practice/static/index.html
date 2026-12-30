@@ -58,6 +58,7 @@
   .real { border-color:var(--accent) }
   #rate { text-align:center; margin:1.2rem 0 } #rate .row { justify-content:center; margin-bottom:1rem }
   #rate [aria-pressed=true] { background:var(--ink); color:#171412 }
+  mark { color:inherit; background:none; text-decoration:underline 2px #ff9c86; text-underline-offset:.25em }
   .stretch { flex:1; min-width:8rem }
   .list { display:grid; gap:.55rem; margin:1rem 0 }
   .list button { text-align:left; border-radius:1rem }
@@ -77,13 +78,14 @@
   #stop,#send { margin-left:auto }
   @media(max-width:640px) { .compare { grid-template-columns:1fr } }
   @media(max-width:480px) { header { margin-bottom:1rem } nav { order:3; flex:1 0 100% }
-    nav button { flex:1; padding:.4rem .1rem; font-size:.9rem } #scope { width:100% }
+    nav { flex-wrap:nowrap } nav button { flex:1 0 auto; padding:.4rem .3rem; font-size:clamp(.75rem,3.6vw,.9rem) } #scope { width:100% }
     #catalog details details { padding:.65rem .75rem } form small { display:none } .log li { max-width:100% } }
 </style>
 <header>
   <strong>Self-talk coach</strong>
   <nav aria-label="Practice">
     <button data-view="topics">Topics</button><button data-view="today">Today</button>
+    <button data-view="german">German</button>
     <button data-view="discussion">Discussion</button><button data-view="history">History</button>
   </nav>
   <div class="switch" id="language" role="group" aria-label="Language">
@@ -100,8 +102,11 @@
   <section id="today">
     <div id="stage">
       <select id="scope" aria-label="Topic to practise"></select>
+      <div class="switch" id="mode" role="group" aria-label="Kind of practice" hidden>
+        <button data-mode="say">Say it</button><button data-mode="listen">Hear it</button></div>
       <div class="label" id="tag">Your question</div>
       <h1 id="question"></h1>
+      <div class="row" id="hear" hidden></div>
       <div class="row" id="tools"><button class="primary" id="spin">Spin again</button>
         <button id="timer">Start 1 min timer</button><button id="peek">Show the answer</button></div>
       <small id="progress"></small>
@@ -124,6 +129,7 @@
   <section id="history" hidden>
     <h1>Practice history</h1><h2>Your answers</h2><div class="list" id="days"></div>
     <div id="past"></div><h2>Discussions</h2><div class="list" id="sessions"></div>
+    <button id="signOut" hidden>Sign out on this device</button>
   </section>
   <form id="composer" hidden>
     <textarea id="text" rows="2" aria-label="Your answer" placeholder="Type your answer, or record your voice…"></textarea>
@@ -141,8 +147,14 @@ const memory = {  // a private browser window can refuse to store
   set(key, value) { try { localStorage.setItem(key,value); } catch { /* only the default is lost */ } },
 };
 let view = 'today', language = memory.get('language') === 'de' ? 'de' : 'en', corpus, sid, active = false, busy = false, recorder, player;
-let current = null, saved = null, peeking = false, recent = [], countdown = null;  // the Today question
-const drafts = {today:'', discussion:''};
+let countdown = null, mode = memory.get('mode') === 'listen' ? 'listen' : 'say';
+// Today and German share one stage. Each keeps its own question and choice.
+const newDeck = key => ({key, scope:memory.get(key) || '*', scopes:new Map(), options:[], current:null, saved:null, peeking:false, recent:[]});
+const decks = {today:newDeck('scope'), german:newDeck('german-scope')};
+let deck = decks.today;
+const drill = () => view in decks;
+const listening = () => deck === decks.german && mode === 'listen';
+const drafts = {today:'', german:'', discussion:''};
 const lang = () => language;
 const endpoint = () => `/api/discussions/${sid}`;
 function node(tag, text, cls = '') {
@@ -183,7 +195,7 @@ function controls() {
   }
   $('start').disabled ||= !$('topic').value;
   $('timer').disabled = busy;  // it keeps running while you speak
-  $('composer').hidden = !(view === 'today' && current && !saved || view === 'discussion' && active);
+  $('composer').hidden = !(drill() && deck.current && !deck.saved || view === 'discussion' && active);
 }
 async function run(fn, status = '') {
   if (busy || recorder) return;
@@ -195,9 +207,14 @@ async function run(fn, status = '') {
 function show(name) {
   if (view in drafts) drafts[view] = $('text').value;
   player?.pause(); quiet(); view = name; $('text').value = drafts[name] || '';
+  const section = drill() ? 'today' : name;
+  for (const id of ['topics','today','discussion','history']) $(id).hidden = id !== section;
+  $('language').hidden = name === 'german';
+  if (drill() && corpus) showDeck(name);
+  $('text').placeholder = name !== 'german' ? 'Type your answer, or record your voice…'
+    : listening() ? 'Type what you heard, or say it…' : 'Type it in German, or say it…';
   for (const tab of tabs) {
     const selected = tab.dataset.view === name;
-    $(tab.dataset.view).hidden = !selected;
     if (selected) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current');
   }
   window.scrollTo(0,0);
@@ -221,6 +238,7 @@ function fold(key, name, count, open) {
   el.append(summary);
   return el;
 }
+const sentencesOf = entry => corpus.sentences.filter(s => s.topic === entry.de);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const shownId = entry => entry[lang()];
 const inLanguage = texts => texts[lang()] || Object.values(texts)[0];
@@ -231,7 +249,7 @@ function topicName(id) {  // a topic with one question is shown as that question
 }
 function setLanguage(code) {
   language = code;
-  if (corpus) { topicOptions(); scopeOptions(); catalog(); renderToday(); }
+  if (corpus) { topicOptions(); buildScopes(); catalog(); renderToday(); }
 }
 function topicOptions() {
   const before = $('topic').value, list = [];
@@ -265,10 +283,24 @@ const groupKey = (area, group) => `${area.name}/${group.name.en}`;
 const topicKey = (area, group, entry) => `${groupKey(area,group)}/${entry.en}`;
 const promptsOf = group => group.topics.flatMap(entry => asked(entry.en));
 const ratingNames = {again:'Not yet', almost:'Almost', good:'Got it'};
-function scopeOptions() {  // every choice holds the questions to draw from
-  const all = [], options = [];
-  corpus.scopes = new Map([['*',all]]);
-  const add = (key, label, prompts) => { corpus.scopes.set(key,prompts); return new Option(`${label} (${prompts.length})`,key); };
+function buildScopes() {  // every choice holds the questions to draw from
+  questionScopes(decks.today); sentenceScopes(decks.german);
+  for (const d of Object.values(decks)) if (!d.scopes.has(d.scope)) d.scope = '*';
+  fillScope();
+}
+function fillScope() { $('scope').replaceChildren(...deck.options); $('scope').value = deck.scope; }
+function scopeAdder(target, all) {
+  target.scopes = new Map([['*',all]]);
+  return (key, label, prompts) => { target.scopes.set(key,prompts); return new Option(`${label} (${prompts.length})`,key); };
+}
+function sentenceScopes(target) {
+  const all = corpus.sentences.filter(s => !s.extra), add = scopeAdder(target,all);
+  const groups = [...new Set(corpus.sentences.map(s => s.group))];
+  target.options = [new Option(`All sentences (${all.length})`,'*'),
+    ...groups.map(name => add(name,name,corpus.sentences.filter(s => s.group === name)))];
+}
+function questionScopes(target) {
+  const all = [], options = [], add = scopeAdder(target,all);
   for (const area of corpus.areas) {
     const groups = area.groups.filter(g => promptsOf(g).length);
     if (!groups.length) continue;
@@ -284,28 +316,118 @@ function scopeOptions() {  // every choice holds the questions to draw from
     }
     options.push(box);
   }
-  const before = $('scope').value || memory.get('scope');
-  $('scope').replaceChildren(new Option(`All topics (${all.length})`,'*'),...options);
-  $('scope').value = corpus.scopes.has(before) ? before : '*';
+  target.options = [new Option(`All topics (${all.length})`,'*'),...options];
 }
 function setScope(key) {
-  if (!corpus.scopes.has(key)) return;
-  $('scope').value = key; memory.set('scope',key);
+  if (!deck.scopes.has(key)) return;
+  $('scope').value = deck.scope = key; memory.set(deck.key,key);
+}
+function showDeck(name) {
+  if (deck !== decks[name]) stopTimer();
+  deck = decks[name]; fillScope();
+  if (deck.current) renderToday(); else ask(pick());
+}
+const ratingOf = p => p.ratings ? p.ratings[mode] : p.rating;
+const hasGap = p => /…|\.\.\./.test(p.de);
+function pool() {  // a sentence with a gap can be said, but not written down from hearing
+  const found = deck.scopes.get(deck.scope) || [];
+  return listening() ? found.filter(p => !hasGap(p)) : found;
 }
 function pick() {  // questions you missed come back more often, known ones rarely
-  const pool = corpus.scopes.get($('scope').value) || [];
-  const skip = recent.slice(-Math.min(5,pool.length - 1) || recent.length);
-  const fresh = pool.filter(p => !skip.includes(p.id));
-  const weight = p => ({again:4, almost:2, good:.5})[p.rating] || 2;
+  const all = pool(), {recent} = deck;
+  const skip = recent.slice(-Math.min(5,all.length - 1) || recent.length);
+  const fresh = all.filter(p => !skip.includes(p.id));
+  const weight = p => ({again:4, almost:2, good:.5})[ratingOf(p)] || 2;
   let left = Math.random() * fresh.reduce((sum,p) => sum + weight(p),0);
-  return fresh.find(p => (left -= weight(p)) < 0) || fresh[0] || pool[0] || null;
+  return fresh.find(p => (left -= weight(p)) < 0) || fresh[0] || all[0] || null;
 }
 function ask(prompt) {
-  current = prompt; saved = null; peeking = false;
-  if (prompt) recent = [...recent.filter(id => id !== prompt.id),prompt.id].slice(-5);
-  stopTimer(); quiet(); renderToday(); controls();
+  Object.assign(deck,{current:prompt, saved:null, peeking:false});
+  if (prompt) deck.recent = [...deck.recent.filter(id => id !== prompt.id),prompt.id].slice(-5);
+  stopTimer(); player?.pause(); quiet(); renderToday(); controls();
+  if (!prompt || deck !== decks.german) return;
+  if (!prompt.en) addEnglish(prompt);
+  if (listening()) playSentence(prompt.id,1,true);
+}
+async function addEnglish(sentence) {  // a new sentence is translated once, then saved
+  try {
+    const {en,notice} = await post(`/api/german/english?${new URLSearchParams({id:sentence.id})}`);
+    sentence.en = en;
+    if (notice) alertUser(notice);
+    if (deck.current === sentence) renderToday();
+  } catch (err) {
+    sentence.failed = true;
+    if (deck.current === sentence) { alertUser(err.message); renderToday(); }
+  }
+}
+function playSentence(id, rate = 1, auto = false) {
+  player?.pause();
+  const audio = new Audio(`/api/german/speech?${new URLSearchParams({id})}`);
+  audio.defaultPlaybackRate = audio.playbackRate = rate;
+  player = audio;
+  audio.play().catch(e => {  // before the first click a browser may refuse to play by itself
+    if (e.name === 'AbortError' || auto && e.name === 'NotAllowedError') return;
+    alertUser('The sentence could not be played. Press Play to try again.');
+  });
+}
+function hearButtons(id, cls = '') {
+  return [['▶ Play',1,cls],['Slower',.7,'']].map(([label,rate,style]) => {
+    const button = node('button',label,style);
+    button.onclick = () => playSentence(id,rate);
+    return button;
+  });
 }
 function quiet() { window.speechSynthesis?.cancel(); }
+// Compare word by word. Case, brackets and ae/ä do not count, and 5 is the same as fünf.
+const numbers = 'null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf'.split(' ');
+const pieces = text => text.split(/(\([^)]*\)|[\p{L}\p{N}]+)/u);
+const isWord = piece => /^[\p{L}\p{N}]/u.test(piece);
+const plain = word => (numbers[word] || word).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss');
+function sameWords(a, b) {  // the longest run of words both have in the same order
+  const size = Array.from({length:a.length + 1},() => Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--)
+    size[i][j] = a[i] === b[j] ? size[i + 1][j + 1] + 1 : Math.max(size[i + 1][j],size[i][j + 1]);
+  const mine = new Set(), real = new Set();
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i] === b[j]) { mine.add(i++); real.add(j++); }
+    else if (size[i + 1][j] >= size[i][j + 1]) i++; else j++;
+  }
+  return {mine, real, total:b.length};
+}
+function marked(text, same) {
+  const p = node('p','','answer');
+  let n = 0;
+  p.lang = 'de';
+  for (const piece of pieces(text)) p.append(isWord(piece) && !same.has(n++) ? node('mark',piece) : piece);
+  return p;
+}
+function checkWords(answer, german) {  // "A / B" means either is right
+  const words = text => pieces(text).filter(isWord).map(plain), mine = words(answer);
+  const versions = german.split(' / ').map(text => ({text, ...sameWords(mine,words(text))}));
+  const share = v => v.real.size / (v.total || 1);
+  return versions.reduce((best,v) => share(v) > share(best) ? v : best);
+}
+function sentenceCard(s, shown = node('p',s.de,'answer')) {
+  const card = node('article','','real'), row = node('div','','row');
+  shown.lang = 'de';
+  row.append(...hearButtons(s.id));
+  card.append(node('h3','In German'),shown,node('p',s.en,'muted'));
+  if (s.note) card.append(node('p',s.note,'muted'));
+  card.append(row);
+  return card;
+}
+function sentenceComparison(a) {
+  const box = node('div','','compare'), mine = node('article',''), {texts,note,id} = a.question;
+  const check = checkWords(a.answer,a.expected), exact = check.real.size === check.total && check.mine.size === pieces(a.answer).filter(isWord).length;
+  const other = a.expected.split(' / ').filter(text => text !== check.text), real = marked(check.text,check.real);
+  if (other.length) real.append(` / ${other.join(' / ')}`);
+  mine.append(node('h3',a.mode === 'listen' ? 'What you heard' : 'Your German'),marked(a.answer,check.mine),
+    node('p',exact ? 'Every word is the same.' : `${check.real.size} of ${check.total} words are the same.`
+      + (a.mode === 'say' ? ' Other words can be right too.' : ''),'muted'),improvement(a));
+  if (a.mode === 'say' && !exact) mine.append(...improveButton(a,'Check my German with AI'));
+  box.append(mine,sentenceCard({id, de:a.expected, en:texts.en, note},real));
+  return box;
+}
 function listen(text, code) {
   if (!window.speechSynthesis) { alertUser('This browser cannot read text aloud.'); return; }
   if (speechSynthesis.speaking) { quiet(); return; }
@@ -341,47 +463,66 @@ function improvement(a) {
   }
   return box;
 }
+function improveButton(a, label) {
+  if (a !== deck.saved || a.improved) return [];
+  return [action(label, async () => {
+    const better = await post(`/api/answers/${a.day}/${a.id}/improve`);
+    if (deck.saved === a) { deck.saved = {...better, day:a.day}; renderToday(); }
+  },'','The AI is reading your text…')];
+}
 function comparison(a) {
+  if (a.mode) return sentenceComparison(a);
   const mine = node('article',''), box = node('div','','compare'), text = node('p',a.answer,'answer');
   text.lang = a.language;
   mine.append(node('h3','Your answer'),text,improvement(a));
-  if (a === saved && !a.improved) mine.append(action('Improve my text with AI', async () => {
-    const better = await post(`/api/answers/${a.day}/${a.id}/improve`);
-    if (saved === a) { saved = {...better, day:a.day}; renderToday(); }
-  },'','The AI is reading your text…'));
+  mine.append(...improveButton(a,'Improve my text with AI'));
   box.append(mine);
   // On Today the switch also changes the real answer; History shows what was compared then.
-  if (a === saved) box.append(promptAnswer(current));
+  if (a === deck.saved) box.append(promptAnswer(deck.current));
   else if (a.question) box.append(realAnswer(a.expected ? {[a.language]:a.expected} : {},() => a.draft,a.language));
   return box;
 }
 function ratingButtons() {
-  const box = node('div',''), row = node('div','','row');
+  const box = node('div',''), row = node('div','','row'), {saved,current} = deck;
   box.id = 'rate';
   for (const [value,name] of Object.entries(ratingNames)) {
     const button = action(name, async () => {
       await post(`/api/answers/${saved.day}/${saved.id}/rating`,{rating:value});
-      saved.rating = current.rating = value; catalog(); renderToday();
+      saved.rating = value;
+      if (current.ratings) current.ratings[saved.mode] = value; else current.rating = value;
+      catalog(); renderToday();
     },value);
     button.setAttribute('aria-pressed',saved.rating === value);
     row.append(button);
   }
   const next = node('div','','row');
-  next.append(action('Next question',() => ask(pick()),'primary'),action('Answer again',() => ask(current)));
+  next.append(action(current.ratings ? 'Next sentence' : 'Next question',() => ask(pick()),'primary'),action('Answer again',() => ask(current)));
   box.append(node('p','Compare them yourself. How close were you?'),row,next);
   return box;
 }
+function stageText() {
+  const {current} = deck;
+  if (!current) return deck === decks.german ? 'No sentences here. Choose another group.' : 'No questions here. Choose another topic.';
+  if (!current.ratings) return inLanguage(current.texts);
+  return listening() && !deck.saved ? 'What do you hear?' : current.en || (current.failed ? 'No English text yet. Press Show the answer.' : 'Translating…');
+}
 function renderToday() {
-  const pool = corpus?.scopes.get($('scope').value) || [], result = [];
+  const all = corpus ? pool() : [], result = [], {current,saved,peeking} = deck, german = deck === decks.german;
   $('stage').classList.toggle('small',!!saved);
   $('tag').hidden = $('tools').hidden = !current;
+  $('tag').textContent = !german ? 'Your question' : listening() ? 'Listen, then write or repeat it' : 'Say this in German';
   $('tools').hidden ||= !!saved;
+  $('mode').hidden = !german; $('timer').hidden = german;
+  for (const b of $('mode').children) b.setAttribute('aria-pressed',b.dataset.mode === mode);
+  $('hear').hidden = !(listening() && current && !saved);
+  $('hear').replaceChildren(...current && german ? hearButtons(current.id,'primary') : []);
+  $('spin').className = listening() ? '' : 'primary';
   $('peek').textContent = peeking ? 'Hide the answer' : 'Show the answer';
-  $('question').textContent = current ? inLanguage(current.texts) : 'No questions here. Choose another topic.';
-  const done = pool.filter(p => p.rating).length, missed = pool.filter(p => p.rating === 'again').length;
-  $('progress').textContent = pool.length ? `${done} of ${pool.length} practised` + (missed ? ` · ${missed} to repeat` : '') : '';
+  $('question').textContent = stageText();
+  const done = all.filter(ratingOf).length, missed = all.filter(p => ratingOf(p) === 'again').length;
+  $('progress').textContent = all.length ? `${done} of ${all.length} practised` + (missed ? ` · ${missed} to repeat` : '') : '';
   if (saved) result.push(comparison(saved),ratingButtons());
-  else if (current && peeking) result.push(promptAnswer(current));
+  else if (current && peeking) result.push(german ? sentenceCard(current) : promptAnswer(current));
   $('result').replaceChildren(...result);
 }
 function stopTimer() { clearInterval(countdown); countdown = null; $('timer').textContent = 'Start 1 min timer'; }
@@ -397,9 +538,13 @@ $('timer').onclick = () => {
   countdown = setInterval(tick,250); tick();
 };
 $('spin').onclick = () => { if (!busy && !recorder) ask(pick()); };
-$('peek').onclick = () => { peeking = !peeking; quiet(); renderToday(); };
+$('peek').onclick = () => { deck.peeking = !deck.peeking; quiet(); renderToday(); };
+for (const button of $('mode').children) button.onclick = () => {
+  if (busy || recorder) return;
+  mode = button.dataset.mode; memory.set('mode',mode); show('german'); ask(pick());
+};
 $('scope').onchange = () => { setScope($('scope').value); ask(pick()); };
-function practise(prompt, scope) { setScope(scope); show('today'); ask(prompt || pick()); }
+function practise(prompt, scope, name = 'today') { show(name); setScope(scope); ask(prompt || pick()); }
 function questionCard(p, scope, star = '') {
   const card = fold(`q/${p.id}`,star + inLanguage(p.texts),'',false), row = node('div','','row');
   if (p.rating) card.firstChild.append(' ',node('span',ratingNames[p.rating],p.rating));
@@ -419,11 +564,14 @@ function topicCards(area, group, entry, query) {  // no extra click when a level
   if (qs.length && group.topics.length === 1) return qs.map(p => questionCard(p,scope));
   const card = fold(entry.en,t.title,qs.length ? plural(qs.length,'question') : '',query && qs.length);
   if (qs.length) {
-    const own = topicKey(area,group,entry), from = corpus.scopes.has(own) ? own : scope;
+    const own = topicKey(area,group,entry), from = decks.today.scopes.has(own) ? own : scope;
     card.append(...qs.map(p => questionCard(p,from)));
     return [card];
   }
-  if (all.length) { const items = node('ul',''); all.forEach(p => items.append(node('li',inLanguage(p.texts)))); card.append(items); }
+  const lines = sentencesOf(entry), items = node('ul','');
+  if (lines.length) lines.forEach(s => { const li = node('li',s.de); li.append(node('div',s.en,'muted')); items.append(li); });
+  else all.forEach(p => items.append(node('li',inLanguage(p.texts))));
+  if (items.childElementCount) card.append(items);
   card.append(action('Discuss with the AI',() => choose(t.id)));
   return [card];
 }
@@ -431,10 +579,14 @@ function catalog() {
   const query = $('search').value.trim().toLowerCase();
   const text = id => {
     const t = corpus.byId.get(id);
-    return [t.title,t.file,...(corpus.prompts.get(id) || []).flatMap(p => Object.values(p.texts))];
+    return [t.title,t.file,...(corpus.prompts.get(id) || []).flatMap(p => Object.values(p.texts)),
+      ...corpus.sentences.filter(s => s.topic === id).flatMap(s => [s.de,s.en])];
   };
   const found = entry => [entry.de,entry.en].flatMap(text).join('\n').toLowerCase().includes(query);
-  const size = topics => { const n = topics.flatMap(e => asked(e.en)).length; return n ? plural(n,'question') : plural(topics.length,'topic'); };
+  const size = topics => { 
+    const n = topics.flatMap(e => asked(e.en)).length, lines = topics.flatMap(sentencesOf).length;
+    return n ? plural(n,'question') : lines ? plural(lines,'sentence') : plural(topics.length,'topic');
+  };
   const list = document.createDocumentFragment();
   for (const area of corpus.areas) {
     const groups = area.groups.map(g => ({...g, topics:g.topics.filter(found)})).filter(g => g.topics.length);
@@ -442,7 +594,9 @@ function catalog() {
     const box = fold(area.name,area.name,query ? '' : size(groups.flatMap(g => g.topics)),query);
     for (const g of groups) {
       const key = groupKey(area,g), group = fold(key,g.name[lang()],query ? '' : size(g.topics),query);
-      if (corpus.scopes.has(key) && !query) group.append(action('Random question from here',() => practise(null,key),'primary'));
+      if (decks.today.scopes.has(key) && !query) group.append(action('Random question from here',() => practise(null,key),'primary'));
+      const lines = g.topics.flatMap(sentencesOf);
+      if (lines.length && !query) group.append(action('Practise these in German',() => practise(null,lines[0].group,'german'),'primary'));
       group.append(...g.topics.flatMap(entry => topicCards(area,g,entry,query)));
       box.append(group);
     }
@@ -458,7 +612,8 @@ async function loadTopics(reload = false) {
   const prompts = new Map();
   for (const p of corpus.prompts) for (const id of new Set(Object.values(p.topics))) prompts.set(id,[...(prompts.get(id) || []),p]);
   corpus.prompts = prompts;
-  topicOptions(); scopeOptions();
+  topicOptions(); buildScopes();
+  $('signOut').hidden = !corpus.login;
   $('problems').hidden = !corpus.problems.length;
   $('problems').replaceChildren(node('strong','Check the topic map'),...corpus.problems.map(p => node('div',p)));
   $('fileCount').textContent = `Source files · ${corpus.files.length} included · ${corpus.hidden.length} hidden · ${corpus.skipped.length} skipped`;
@@ -466,8 +621,10 @@ async function loadTopics(reload = false) {
     node('h3','Hidden by the topic map'), ...corpus.hidden.map(f => node('div',f)),
     node('h3','Skipped'), ...corpus.skipped.map(f => node('div',f)));
   catalog();
-  current = corpus.prompts.get(current?.topics.en)?.find(p => p.id === current.id) || null;
-  if (current) renderToday(); else ask(pick());
+  const {today,german} = decks;
+  today.current = corpus.prompts.get(today.current?.topics.en)?.find(p => p.id === today.current.id) || null;
+  german.current = corpus.sentences.find(s => s.id === german.current?.id) || null;
+  if (drill()) showDeck(view);
 }
 $('search').oninput = catalog;
 $('reload').onclick = () => run(() => loadTopics(true),'Reading topic files…');
@@ -522,7 +679,8 @@ async function loadHistory() {
     // Before 2026-12-28 a day had one question, saved with the day.
     const asked = a => a.question || old.question, text = q => q.texts?.[lang()] || q.text || inLanguage(q.texts);
     $('past').replaceChildren(node('h2',old.date),...old.attempts.reverse().flatMap(a => {
-      const title = node('p',`${a.time.slice(11,16)} · ${text(asked(a))} `);
+      const said = {say:'Say it', listen:'Hear it'}[a.mode];
+      const title = node('p',`${a.time.slice(11,16)} · ${said ? `${said}: ${a.question.texts.en}` : text(asked(a))} `);
       if (a.rating) title.append(node('span',ratingNames[a.rating],a.rating));
       return [title,comparison(a)];
     }));
@@ -544,6 +702,7 @@ for (const button of $('language').children) button.onclick = () => {
   memory.set('language',button.dataset.lang); setLanguage(button.dataset.lang); controls();
   if (view === 'history') run(loadHistory,'Loading…');
 };
+$('signOut').onclick = () => run(async () => { await fetch('/sign-out',{method:'POST'}); location.reload(); });
 $('topic').onchange = () => questionOptions();
 $('ask').onchange = showChosen;
 $('start').onclick = () => run(async () => {
@@ -561,9 +720,10 @@ async function reply() {
 $('retry').onclick = () => run(reply);
 async function submit(body) {
   player?.pause();
-  if (view === 'today') {
-    const query = new URLSearchParams({question_id:current.id, language:lang()});
-    saved = await post(`/api/answers?${query}`,body);
+  if (drill()) {
+    const {current} = deck, german = deck === decks.german;
+    const query = new URLSearchParams(german ? {id:current.id, mode} : {question_id:current.id, language:lang()});
+    deck.saved = await post(`${german ? '/api/german/answers' : '/api/answers'}?${query}`,body);
     stopTimer(); renderToday(); window.scrollTo(0,0);
   } else {
     const {entries} = await post(endpoint() + '/turn',body);
