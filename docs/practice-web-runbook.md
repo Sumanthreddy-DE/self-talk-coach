@@ -10,6 +10,17 @@ Starts the practice app on the VPS in the background; it keeps running after you
 cd ~/projects/self-talk-coach && nohup .venv/bin/stc web > data/stc-web.log 2>&1 &
 ```
 
+## Start by itself
+
+Starts the app after a crash and after a server restart. Stop a running copy first (see Stop).
+
+```
+cd ~/projects/self-talk-coach && cp scripts/stc-web.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now stc-web
+```
+
+After that, use `systemctl --user restart stc-web` or `systemctl --user stop stc-web` in place of
+the Start and Stop commands. It runs without a login only when `loginctl enable-linger` is set.
+
 ## Open
 
 Prints the address to open in the laptop or phone browser (Tailscale must be on).

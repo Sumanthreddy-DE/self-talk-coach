@@ -25,6 +25,7 @@ WORDS = '''# Words
 |---|---|
 | das Beet | bed |
 '''
+DAY = '| German | English | Example |\n|---|---|---|\n| {} | {} | {} |\n'
 MAP = '''
 [[german]]
 name = "Shop"
@@ -40,6 +41,10 @@ extra = true
 [[german]]
 name = "Outside"
 file = "Garden/../secret.md"
+[[german]]
+name = "Diary"
+file = "Garden/day-*.md"
+examples = true
 '''
 
 
@@ -68,6 +73,10 @@ def web(tmp_path):
     root.mkdir()
     (root / 'lists.md').write_text(LISTS, encoding='utf-8')
     (root / 'words.md').write_text(WORDS, encoding='utf-8')
+    (root / 'day-1.md').write_text(DAY.format('das Beet', 'bed', '*Das Beet ist neu.*'), encoding='utf-8')
+    (root / 'day-2.md').write_text(DAY.format('gießen', 'to water', '') + '| neu | new | *Alles ist neu.* |\n',
+                                   encoding='utf-8')
+    (root / 'day-3.md').symlink_to(tmp_path / 'secret.md')
     (tmp_path / 'secret.md').write_text(WORDS, encoding='utf-8')
     data = tmp_path / 'data'
     data.mkdir()
@@ -89,7 +98,9 @@ def test_lists_and_tables_become_sentences_once(web):
     assert [(s['group'], s['de'], s['en'], s['extra']) for s in index['sentences']] == [
         ('Shop', 'Haben Sie Erde?', '', False), ('Shop', 'Ich suche ... für den Garten.', '', False),
         ('Table', 'Die Rose blüht. / Die Rose ist offen.', 'The rose is in bloom.', False),
-        ('Words', 'die Rose (-n)', 'rose', True), ('Words', 'das Beet', 'bed', True)]
+        ('Words', 'die Rose (-n)', 'rose', True), ('Words', 'das Beet', 'bed', True),
+        ('Diary', 'Das Beet ist neu.', '', False), ('Diary', 'Alles ist neu.', '', False)]
+    assert [s['note'] for s in index['sentences'][-2:]] == ['das Beet = bed · day-1', 'neu = new · day-2']
     lost = [p for p in index['problems'] if p.startswith('German')]
     assert lost == ['German sentences not found: Garden/lists.md#Gone', 'German sentences not found: Garden/../secret.md']
 

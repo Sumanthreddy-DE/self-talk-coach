@@ -299,6 +299,11 @@ name = "Garden words"           # rows of a table
 file = "Garden/words.md"
 types = ["Satz"]                # only these values of "Typ"
 extra = true                    # only when you pick it, not in "All sentences"
+
+[[german]]
+name = "My days"                # the sentences in the "Example" (or "Beispiel") column,
+file = "Garden/diary/2026-*.md" # here from many files; the word is shown after the answer
+examples = true
 ```
 
 A sentence without English is translated once by the AI, then saved.

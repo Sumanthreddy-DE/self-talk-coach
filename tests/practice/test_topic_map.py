@@ -93,6 +93,7 @@ def test_stale_and_double_entries_are_reported_and_shown_once(root):
     ('[[area]]\nname = "A"\n[[area.group]]\nde = "x.md"', "'de' and 'en' belong together"),
     ('[[area]]\nname = "A"\n[[area.group]]\ntopics = []', "needs a 'name'"),
     ('[[area]]\nname = "A"\n[[area.group]]\nname = "x"', "needs either 'topics'"),
+    ('[[german]]\nname = "A"\ntopics = ["a.md#b"]\nexamples = true', "'examples' needs a 'file'"),
 ])
 def test_unusable_map_says_why_and_shows_everything(root, tmp_path, text, reason):
     path = tmp_path / 'topic-map.toml'
